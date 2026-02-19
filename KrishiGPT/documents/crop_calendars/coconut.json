@@ -1,0 +1,398 @@
+{
+  "crop_name": "Coconut",
+  "region": "Kerala",
+  "season": "Perennial",
+  "total_duration_days": 365,
+  "activities": [
+    {
+      "activity_id": "coconut_01",
+      "stage_name": "January - Manuring (Pre-monsoon preparation)",
+      "sequence_order": 1,
+      "start_day": 1,
+      "end_day": 31,
+      "duration_days": 31,
+      "description": "Apply first dose of manure and fertilizers. Broadcast around palm in 1.8-2m radius basin.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["heavy_rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "FYM or Compost",
+          "quantity_per_hectare": 25000,
+          "unit": "kg"
+        },
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 250,
+          "unit": "kg"
+        },
+        {
+          "input_name": "Super Phosphate",
+          "quantity_per_hectare": 125,
+          "unit": "kg"
+        },
+        {
+          "input_name": "MOP",
+          "quantity_per_hectare": 500,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply 50 kg FYM per palm per year",
+        "Split fertilizer application: 50% in May-June, 50% in September-October",
+        "Create basin of 1.8-2m radius around palm",
+        "Broadcast fertilizers uniformly in basin",
+        "Mix lightly with soil",
+        "Avoid application during dry period"
+      ],
+      "cost_estimate_per_hectare": 15000,
+      "labor_hours": 40
+    },
+    {
+      "activity_id": "coconut_02",
+      "stage_name": "February - Basin Preparation",
+      "sequence_order": 2,
+      "start_day": 32,
+      "end_day": 59,
+      "duration_days": 28,
+      "description": "Prepare basins around palms, maintain cleanliness, remove dried fronds.",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 24, "max": 36, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": []
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Form circular basins of 1.8-2m radius",
+        "Remove weeds from basin",
+        "Remove dried and diseased fronds (only fully dried ones)",
+        "Keep inter-space between palms clean",
+        "Prepare for inter-cropping if planned"
+      ],
+      "cost_estimate_per_hectare": 5000,
+      "labor_hours": 30
+    },
+    {
+      "activity_id": "coconut_03",
+      "stage_name": "March - Summer Irrigation",
+      "sequence_order": 3,
+      "start_day": 60,
+      "end_day": 90,
+      "duration_days": 31,
+      "description": "Critical summer irrigation to prevent moisture stress. Irrigate once in 4-7 days.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 25, "max": 38, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["extreme_heat"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Water",
+          "quantity_per_hectare": 200000,
+          "unit": "liters"
+        }
+      ],
+      "instructions": [
+        "Irrigate 200-250 liters per palm per week",
+        "Use drip irrigation if available (40-60 lit/palm/day)",
+        "Basin irrigation: once in 4-7 days",
+        "Mulch basins with coconut leaves to conserve moisture",
+        "Critical for flowering and nut setting"
+      ],
+      "cost_estimate_per_hectare": 8000,
+      "labor_hours": 35
+    },
+    {
+      "activity_id": "coconut_04",
+      "stage_name": "April - Summer Irrigation Continued",
+      "sequence_order": 4,
+      "start_day": 91,
+      "end_day": 120,
+      "duration_days": 30,
+      "description": "Continue summer irrigation. Peak summer month, most critical for water.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 26, "max": 38, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["extreme_heat"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Water",
+          "quantity_per_hectare": 250000,
+          "unit": "liters"
+        }
+      ],
+      "instructions": [
+        "Continue regular irrigation",
+        "Increase frequency if temperature exceeds 35°C",
+        "Monitor for drought stress symptoms",
+        "Apply green/dried leaves as mulch"
+      ],
+      "cost_estimate_per_hectare": 10000,
+      "labor_hours": 40
+    },
+    {
+      "activity_id": "coconut_05",
+      "stage_name": "May - Pre-monsoon Manuring",
+      "sequence_order": 5,
+      "start_day": 121,
+      "end_day": 151,
+      "duration_days": 31,
+      "description": "Apply first split dose of fertilizers (50% of annual dose) before monsoon onset.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 25, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": true,
+        "avoid_conditions": ["heavy_rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 125,
+          "unit": "kg"
+        },
+        {
+          "input_name": "Super Phosphate",
+          "quantity_per_hectare": 62,
+          "unit": "kg"
+        },
+        {
+          "input_name": "MOP",
+          "quantity_per_hectare": 250,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply 50% of annual fertilizer dose",
+        "Broadcast in basin before rain",
+        "Can apply lime @ 500g/palm if soil is acidic",
+        "Apply organic manure/green manure if available"
+      ],
+      "cost_estimate_per_hectare": 8000,
+      "labor_hours": 25
+    },
+    {
+      "activity_id": "coconut_06",
+      "stage_name": "June - Monsoon Management",
+      "sequence_order": 6,
+      "start_day": 152,
+      "end_day": 181,
+      "duration_days": 30,
+      "description": "Ensure proper drainage, protect palms from excess water, monitor for pest and diseases.",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 23, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": true,
+        "avoid_conditions": ["waterlogging"]
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Ensure proper drainage to avoid waterlogging",
+        "Check for grey weevil and rhinoceros beetle attack",
+        "Monitor for bud rot and stem bleeding diseases",
+        "Remove weeds from inter-space"
+      ],
+      "cost_estimate_per_hectare": 3000,
+      "labor_hours": 20
+    },
+    {
+      "activity_id": "coconut_07",
+      "stage_name": "July - Pest Management",
+      "sequence_order": 7,
+      "start_day": 182,
+      "end_day": 212,
+      "duration_days": 31,
+      "description": "Peak period for rhinoceros beetle and red palm weevil. Implement integrated pest management.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 23, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": true,
+        "avoid_conditions": []
+      },
+      "inputs_required": [
+        {
+          "input_name": "Rhinoceros beetle pheromone traps",
+          "quantity_per_hectare": 5,
+          "unit": "traps"
+        },
+        {
+          "input_name": "Crown cleaning material",
+          "quantity_per_hectare": 1,
+          "unit": "set"
+        }
+      ],
+      "instructions": [
+        "Install pheromone traps @ 5 traps/ha for rhinoceros beetle",
+        "Clean crown regularly to remove breeding sites",
+        "Fill crown with sand + Sevidol mixture",
+        "Monitor for red palm weevil symptoms",
+        "Remove and destroy dead palms with weevil infestation",
+        "Apply root feeding of Imidacloprid @ 10ml/palm if RPW suspected"
+      ],
+      "cost_estimate_per_hectare": 10000,
+      "labor_hours": 35
+    },
+    {
+      "activity_id": "coconut_08",
+      "stage_name": "August - Weed Management",
+      "sequence_order": 8,
+      "start_day": 213,
+      "end_day": 243,
+      "duration_days": 31,
+      "description": "Control weeds in basin and inter-space. Consider inter-cropping options.",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 23, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": true,
+        "avoid_conditions": []
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Remove weeds from basins manually",
+        "Maintain weed-free basin of 1.8m radius",
+        "Inter-space can be used for inter-cropping",
+        "Suitable inter-crops: Banana, Pineapple, Turmeric, Ginger",
+        "Cover crops like Pueraria can be grown in inter-space"
+      ],
+      "cost_estimate_per_hectare": 6000,
+      "labor_hours": 40
+    },
+    {
+      "activity_id": "coconut_09",
+      "stage_name": "September - Post-monsoon Manuring",
+      "sequence_order": 9,
+      "start_day": 244,
+      "end_day": 273,
+      "duration_days": 30,
+      "description": "Apply second split dose of fertilizers (50% of annual dose) in September-October.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 23, "max": 33, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["heavy_rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 125,
+          "unit": "kg"
+        },
+        {
+          "input_name": "Super Phosphate",
+          "quantity_per_hectare": 62,
+          "unit": "kg"
+        },
+        {
+          "input_name": "MOP",
+          "quantity_per_hectare": 250,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply remaining 50% of annual fertilizer dose",
+        "Broadcast uniformly in basin",
+        "Light forking to mix with soil",
+        "Can apply Magnesium sulphate @ 500g/palm if deficiency noticed"
+      ],
+      "cost_estimate_per_hectare": 8000,
+      "labor_hours": 25
+    },
+    {
+      "activity_id": "coconut_10",
+      "stage_name": "October - Disease Management",
+      "sequence_order": 10,
+      "start_day": 274,
+      "end_day": 304,
+      "duration_days": 31,
+      "description": "Monitor and manage leaf rot, bud rot, and stem bleeding diseases common in post-monsoon period.",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 24, "max": 33, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": []
+      },
+      "inputs_required": [
+        {
+          "input_name": "Bordeaux mixture",
+          "quantity_per_hectare": 5,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Inspect palms for disease symptoms",
+        "For bud rot: Remove affected tissues, apply Bordeaux paste",
+        "For stem bleeding: Remove bark, apply Bordeaux paste + Tridemorph",
+        "Improve drainage around affected palms",
+        "Apply root feeding of Metalaxyl for bud rot control"
+      ],
+      "cost_estimate_per_hectare": 7000,
+      "labor_hours": 30
+    },
+    {
+      "activity_id": "coconut_11",
+      "stage_name": "November - Harvesting",
+      "sequence_order": 11,
+      "start_day": 305,
+      "end_day": 334,
+      "duration_days": 30,
+      "description": "Regular harvesting of mature nuts. Frequency depends on palm age and productivity.",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 23, "max": 33, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["rain", "strong_wind"]
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Harvest fully mature nuts (11-12 months after flowering)",
+        "Frequency: Once in 45 days for tall palms, once in 30 days for dwarf",
+        "Harvest from all bunches simultaneously",
+        "Use trained climbers or harvesting pole",
+        "Sort nuts: copra nuts, tender nuts, seed nuts",
+        "Average yield: 80-100 nuts/palm/year"
+      ],
+      "cost_estimate_per_hectare": 12000,
+      "labor_hours": 50
+    },
+    {
+      "activity_id": "coconut_12",
+      "stage_name": "December - Year-end Maintenance",
+      "sequence_order": 12,
+      "start_day": 335,
+      "end_day": 365,
+      "duration_days": 31,
+      "description": "General maintenance, remove dried fronds, prepare for next year's activities.",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 23, "max": 33, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": []
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Remove completely dried fronds only",
+        "Do not remove green or partially green fronds",
+        "Clean palm crown",
+        "Check for pest and disease incidence",
+        "Plan inter-cropping for next year",
+        "Maintain farm records and plan next year's activities"
+      ],
+      "cost_estimate_per_hectare": 5000,
+      "labor_hours": 30
+    }
+  ],
+  "regional_variations": {
+    "coastal_kerala": {
+      "adjustments": "Higher humidity favors better growth. More susceptible to rhinoceros beetle. Salt spray can affect palms near coast."
+    },
+    "interior_kerala": {
+      "adjustments": "Requires more irrigation in summer. Better suited for inter-cropping. Lower pest pressure."
+    }
+  }
+}

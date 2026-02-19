@@ -1,0 +1,518 @@
+{
+  "crop_name": "Banana",
+  "region": "Kerala",
+  "season": "Year-round",
+  "total_duration_days": 330,
+  "activities": [
+    {
+      "activity_id": "banana_01",
+      "stage_name": "Land Preparation and Pitting",
+      "sequence_order": 1,
+      "start_day": 0,
+      "end_day": 14,
+      "duration_days": 14,
+      "description": "Prepare pits for banana planting. Pit size: 60cm x 60cm x 60cm with 1.5-2m spacing.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 20, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["heavy_rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "FYM",
+          "quantity_per_hectare": 30000,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Dig pits of 60cm x 60cm x 60cm size",
+        "Maintain spacing: 1.8m x 1.8m (about 3000 plants/ha)",
+        "Fill pits with topsoil mixed with FYM (10 kg/pit)",
+        "Let pits settle for 7-10 days before planting"
+      ],
+      "cost_estimate_per_hectare": 35000,
+      "labor_hours": 120
+    },
+    {
+      "activity_id": "banana_02",
+      "stage_name": "Sucker Selection and Treatment",
+      "sequence_order": 2,
+      "start_day": 10,
+      "end_day": 14,
+      "duration_days": 4,
+      "description": "Select healthy sword suckers of 60-75 cm height. Treat with hot water or chemicals.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": []
+      },
+      "inputs_required": [
+        {
+          "input_name": "Healthy suckers",
+          "quantity_per_hectare": 3300,
+          "unit": "suckers"
+        },
+        {
+          "input_name": "Insecticide (Monocrotophos)",
+          "quantity_per_hectare": 1,
+          "unit": "liters"
+        }
+      ],
+      "instructions": [
+        "Select sword suckers with narrow leaves",
+        "Weight: 500-750 grams per sucker",
+        "Peel and pare the corm to remove all roots",
+        "Treat in hot water (55°C) for 20 minutes OR",
+        "Dip in Monocrotophos (0.05%) for 10 minutes",
+        "Dry in shade for 24 hours before planting"
+      ],
+      "cost_estimate_per_hectare": 50000,
+      "labor_hours": 40
+    },
+    {
+      "activity_id": "banana_03",
+      "stage_name": "Planting",
+      "sequence_order": 3,
+      "start_day": 14,
+      "end_day": 21,
+      "duration_days": 7,
+      "description": "Plant treated suckers in prepared pits. Best season: April-May or September-October.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": true,
+        "avoid_conditions": ["waterlogging", "extreme_heat"]
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Plant suckers at center of pit",
+        "Cover with soil, leaving growing point exposed",
+        "Plant at same depth as it was in mother plant",
+        "Water immediately after planting (10-15 liters)",
+        "Apply light mulch around plants"
+      ],
+      "cost_estimate_per_hectare": 15000,
+      "labor_hours": 60
+    },
+    {
+      "activity_id": "banana_04",
+      "stage_name": "Establishment Phase Care",
+      "sequence_order": 4,
+      "start_day": 21,
+      "end_day": 60,
+      "duration_days": 39,
+      "description": "Regular irrigation, weeding, and gap filling during establishment (first 2 months).",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": true,
+        "avoid_conditions": []
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Irrigate every 3-4 days if no rain",
+        "Remove weeds around plants",
+        "Gap fill within 1 month of planting",
+        "Apply mulch (dried leaves, straw) 10 cm thick",
+        "Remove excess suckers, keep only one"
+      ],
+      "cost_estimate_per_hectare": 8000,
+      "labor_hours": 50
+    },
+    {
+      "activity_id": "banana_05",
+      "stage_name": "First Fertilizer Application",
+      "sequence_order": 5,
+      "start_day": 45,
+      "end_day": 50,
+      "duration_days": 5,
+      "description": "Apply first dose of fertilizers at 1.5 months after planting.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["heavy_rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 58,
+          "unit": "kg"
+        },
+        {
+          "input_name": "Super Phosphate",
+          "quantity_per_hectare": 292,
+          "unit": "kg"
+        },
+        {
+          "input_name": "MOP",
+          "quantity_per_hectare": 66,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply 1/6th of total annual dose",
+        "Total annual dose: 175:58:350 kg NPK/ha",
+        "Broadcast in circle 15-20 cm away from plant",
+        "Mix lightly with soil",
+        "Apply after irrigation or rain"
+      ],
+      "cost_estimate_per_hectare": 4000,
+      "labor_hours": 20
+    },
+    {
+      "activity_id": "banana_06",
+      "stage_name": "Second Fertilizer Application",
+      "sequence_order": 6,
+      "start_day": 75,
+      "end_day": 80,
+      "duration_days": 5,
+      "description": "Apply second dose at 2.5 months after planting.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["heavy_rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 58,
+          "unit": "kg"
+        },
+        {
+          "input_name": "MOP",
+          "quantity_per_hectare": 66,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply 1/6th dose (N and K only)",
+        "Broadcast around plant at 20 cm distance",
+        "Incorporate lightly"
+      ],
+      "cost_estimate_per_hectare": 2000,
+      "labor_hours": 15
+    },
+    {
+      "activity_id": "banana_07",
+      "stage_name": "Third Fertilizer Application",
+      "sequence_order": 7,
+      "start_day": 105,
+      "end_day": 110,
+      "duration_days": 5,
+      "description": "Apply third dose at 3.5 months after planting.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["heavy_rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 58,
+          "unit": "kg"
+        },
+        {
+          "input_name": "MOP",
+          "quantity_per_hectare": 66,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply 1/6th dose",
+        "Continue regular irrigation"
+      ],
+      "cost_estimate_per_hectare": 2000,
+      "labor_hours": 15
+    },
+    {
+      "activity_id": "banana_08",
+      "stage_name": "Fourth Fertilizer Application",
+      "sequence_order": 8,
+      "start_day": 135,
+      "end_day": 140,
+      "duration_days": 5,
+      "description": "Apply fourth dose at 4.5 months after planting.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["heavy_rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 58,
+          "unit": "kg"
+        },
+        {
+          "input_name": "MOP",
+          "quantity_per_hectare": 66,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply 1/6th dose",
+        "This is critical period for bunch development"
+      ],
+      "cost_estimate_per_hectare": 2000,
+      "labor_hours": 15
+    },
+    {
+      "activity_id": "banana_09",
+      "stage_name": "Fifth Fertilizer Application",
+      "sequence_order": 9,
+      "start_day": 165,
+      "end_day": 170,
+      "duration_days": 5,
+      "description": "Apply fifth dose at 5.5 months after planting.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["heavy_rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 58,
+          "unit": "kg"
+        },
+        {
+          "input_name": "MOP",
+          "quantity_per_hectare": 66,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply 1/6th dose",
+        "Flowering expected soon"
+      ],
+      "cost_estimate_per_hectare": 2000,
+      "labor_hours": 15
+    },
+    {
+      "activity_id": "banana_10",
+      "stage_name": "Sixth Fertilizer Application",
+      "sequence_order": 10,
+      "start_day": 195,
+      "end_day": 200,
+      "duration_days": 5,
+      "description": "Apply final dose at 6.5 months after planting.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["heavy_rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 58,
+          "unit": "kg"
+        },
+        {
+          "input_name": "MOP",
+          "quantity_per_hectare": 66,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply final 1/6th dose",
+        "Critical for fruit filling"
+      ],
+      "cost_estimate_per_hectare": 2000,
+      "labor_hours": 15
+    },
+    {
+      "activity_id": "banana_11",
+      "stage_name": "Weeding and Mulching",
+      "sequence_order": 11,
+      "start_day": 30,
+      "end_day": 240,
+      "duration_days": 210,
+      "description": "Regular weeding (4-5 times) and mulching throughout crop period.",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": []
+      },
+      "inputs_required": [
+        {
+          "input_name": "Mulch material",
+          "quantity_per_hectare": 15000,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Weed plantation 4-5 times during crop period",
+        "Apply mulch 10-15 cm thick around plants",
+        "Replenish mulch after each weeding",
+        "Keep 1m radius around plant weed-free"
+      ],
+      "cost_estimate_per_hectare": 20000,
+      "labor_hours": 120
+    },
+    {
+      "activity_id": "banana_12",
+      "stage_name": "Irrigation Management",
+      "sequence_order": 12,
+      "start_day": 21,
+      "end_day": 300,
+      "duration_days": 279,
+      "description": "Regular irrigation throughout crop period. Critical during flowering and fruit development.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 38, "unit": "celsius"},
+        "rainfall_suitable": true,
+        "avoid_conditions": []
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Irrigate every 3-4 days in summer",
+        "Every 7-10 days in winter",
+        "Drip irrigation: 2mm/day/plant",
+        "Basin irrigation: 30-40 liters/plant every 3-4 days",
+        "Critical during flowering and bunch development",
+        "Stop irrigation 15 days before harvest"
+      ],
+      "cost_estimate_per_hectare": 25000,
+      "labor_hours": 100
+    },
+    {
+      "activity_id": "banana_13",
+      "stage_name": "Pest and Disease Management",
+      "sequence_order": 13,
+      "start_day": 60,
+      "end_day": 300,
+      "duration_days": 240,
+      "description": "Monitor and control pests (weevils, aphids) and diseases (Panama wilt, Sigatoka).",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": []
+      },
+      "inputs_required": [
+        {
+          "input_name": "Insecticide (need-based)",
+          "quantity_per_hectare": 2,
+          "unit": "liters"
+        },
+        {
+          "input_name": "Fungicide (need-based)",
+          "quantity_per_hectare": 1,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Monitor for banana weevil and aphids",
+        "Remove and destroy Panama wilt affected plants",
+        "Spray Carbendazim for leaf spot diseases",
+        "Use pheromone traps for weevil monitoring",
+        "Proper sanitation to prevent disease spread"
+      ],
+      "cost_estimate_per_hectare": 15000,
+      "labor_hours": 50
+    },
+    {
+      "activity_id": "banana_14",
+      "stage_name": "Propping",
+      "sequence_order": 14,
+      "start_day": 210,
+      "end_day": 240,
+      "duration_days": 30,
+      "description": "Provide support to plants bearing heavy bunches to prevent lodging.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["strong_wind"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Bamboo poles",
+          "quantity_per_hectare": 3000,
+          "unit": "poles"
+        }
+      ],
+      "instructions": [
+        "Provide bamboo support when bunch appears",
+        "Tie plant to support with soft rope",
+        "Essential to prevent wind damage",
+        "Check and re-tie if necessary"
+      ],
+      "cost_estimate_per_hectare": 18000,
+      "labor_hours": 60
+    },
+    {
+      "activity_id": "banana_15",
+      "stage_name": "Bunch Management",
+      "sequence_order": 15,
+      "start_day": 240,
+      "end_day": 270,
+      "duration_days": 30,
+      "description": "Remove male bud, apply covering to bunch, manage fruit development.",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": []
+      },
+      "inputs_required": [
+        {
+          "input_name": "Bunch covers",
+          "quantity_per_hectare": 3000,
+          "unit": "covers"
+        }
+      ],
+      "instructions": [
+        "Remove male bud 10-15 days after last hand formation",
+        "Cover bunch with perforated polythene bag",
+        "Protects from sun scald and pest damage",
+        "Improves fruit quality and uniformity"
+      ],
+      "cost_estimate_per_hectare": 12000,
+      "labor_hours": 40
+    },
+    {
+      "activity_id": "banana_16",
+      "stage_name": "Harvesting",
+      "sequence_order": 16,
+      "start_day": 300,
+      "end_day": 330,
+      "duration_days": 30,
+      "description": "Harvest bunches when fruits attain physiological maturity (3/4th fullness).",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["rain", "extreme_heat"]
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Harvest when fingers show 3/4th fullness and angular",
+        "Time from flowering to harvest: 90-120 days",
+        "Cut bunch with 20-30 cm stalk",
+        "Handle with care to avoid bruising",
+        "Harvest in morning hours",
+        "Expected yield: 35-50 tons/ha"
+      ],
+      "cost_estimate_per_hectare": 25000,
+      "labor_hours": 100
+    }
+  ],
+  "regional_variations": {
+    "midland_kerala": {
+      "adjustments": "Standard practices apply. Good for most varieties including Nendran, Robusta."
+    },
+    "lowland_kerala": {
+      "adjustments": "Better water availability. Risk of waterlogging during monsoon. Requires good drainage."
+    }
+  }
+}

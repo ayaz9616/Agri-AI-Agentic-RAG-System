@@ -1,0 +1,1538 @@
+import streamlit as st
+import requests
+from typing import List, Dict
+import os
+import uuid
+import json
+import pandas as pd
+import io  # <<< ADDED IMPORT
+import pickle
+# To be installed: pip install streamlit-webrtc st_audiorec pandas gtts
+import st_audiorec
+from datetime import datetime
+from gtts import gTTS
+import numpy as np  # <<< ADDED IMPORT
+from config import KERALA_DISTRICTS , KERALA_DISTRICT_COORDS
+from dotenv import load_dotenv
+# <<< ADDED IMPORT
+
+# -------------------- Page Configuration (MUST BE FIRST) --------------------
+st.set_page_config(page_title="Digital Krishi Officer", page_icon="🌾", layout="wide")
+
+# -------------------- Configuration --------------------
+load_dotenv()
+API_URL = "http://localhost:8000"
+MODEL_PATH = "models/"
+OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY", "") 
+# -------------------- Utility Functions --------------------
+CROP_SCHEDULES = {
+    "Paddy-I (Kharif) - North Kerala": [
+        {'stage': 'Sowing', 'start_week': 17},
+        {'stage': 'Transplanting', 'start_week': 21},
+        {'stage': 'Vegetative Growth', 'start_week': 24},
+        {'stage': 'Flowering', 'start_week': 30},
+        {'stage': 'Grain Formation', 'start_week': 33},
+        {'stage': 'Harvesting', 'start_week': 36}
+    ],
+    "Paddy-II (Rabi) - Central Kerala": [
+        {'stage': 'Sowing', 'start_week': 31},
+        {'stage': 'Transplanting', 'start_week': 35},
+        {'stage': 'Vegetative Growth', 'start_week': 38},
+        {'stage': 'Flowering', 'start_week': 42},
+        {'stage': 'Grain Formation', 'start_week': 45},
+        {'stage': 'Harvesting', 'start_week': 49}
+    ]
+    # You can add more crops here by extracting data from the PDF
+}
+
+
+def schedule_notification(activity: str, date_str: str):
+    """Calls the backend to schedule an SMS notification."""
+    try:
+        payload = {"activity_name": activity, "notify_date": date_str}
+        response = requests.post(f"{API_URL}/schedule-notification", json=payload, timeout=15)
+        response.raise_for_status()
+        st.success(f"✅ Reminder set! You'll be notified on {date_str}.")
+    except requests.exceptions.RequestException as e:
+        st.error(f"Failed to schedule notification: {e}")
+
+
+def fetch_mandi_prices(selected_date, district, crop, market=None) -> List[Dict]:
+    """Fetches mandi price data from our backend API."""
+    params = {
+        "arrival_date": selected_date.strftime("%Y-%m-%d"),
+        "district": district,
+        "commodity": crop
+    }
+    # <<< CHANGE START: Add market to params if it's provided >>>
+    if market:
+        params["market"] = market
+    # <<< CHANGE END >>>
+
+    try:
+        response = requests.get(f"{API_URL}/mandi-prices", params=params, timeout=20)
+        response.raise_for_status()
+        result = response.json()
+        st.info(result['message'])
+        return result.get('data', [])
+    except requests.exceptions.HTTPError as e:
+        st.error(f"Error: The server returned status code {e.response.status_code}.")
+        try:
+            st.error(f"Details: {e.response.json().get('detail')}")
+        except json.JSONDecodeError:
+            st.error(f"Details: {e.response.text}")
+    except requests.exceptions.RequestException as e:
+        st.error(f"Failed to connect to the server: {e}")
+    return []
+
+def get_weather_data(lat: float, lon: float, api_key: str) -> Dict:
+    """
+    Fetches weather data for the next 24 hours, including temp, humidity,
+    rainfall, max temp, and max wind speed.
+    """
+    url = f"https://api.openweathermap.org/data/2.5/forecast?lat={lat}&lon={lon}&appid={api_key}&units=metric"
+    try:
+        response = requests.get(url, timeout=10)
+        response.raise_for_status()
+        data = response.json()
+
+        forecast_list = data.get('list', [])
+        if not forecast_list:
+            return None
+
+        # Get current temp/humidity from the first forecast period
+        current_forecast = forecast_list[0]
+        temperature = current_forecast.get("main", {}).get("temp")
+        humidity = current_forecast.get("main", {}).get("humidity")
+
+        # Calculate totals and maximums over the next 24 hours (8 periods)
+        total_rainfall = 0
+        max_temp = -100 # Initialize with a very low number
+        max_wind_speed = 0
+
+        for period in forecast_list[:8]:
+            # Sum rainfall
+            total_rainfall += period.get('rain', {}).get('3h', 0)
+            # Find max temperature
+            if period.get("main", {}).get("temp_max", -100) > max_temp:
+                max_temp = period["main"]["temp_max"]
+            # Find max wind speed
+            if period.get("wind", {}).get("speed", 0) > max_wind_speed:
+                max_wind_speed = period["wind"]["speed"]
+
+        if temperature is not None and humidity is not None:
+            return {
+                "temperature": temperature,
+                "humidity": humidity,
+                "total_rainfall": total_rainfall,
+                "max_temp": max_temp,
+                "wind_speed": max_wind_speed * 3.6  # Convert m/s to km/h
+            }
+    except requests.exceptions.HTTPError as e:
+        if e.response.status_code == 401:
+            # Give a specific, helpful error for the most common problem
+            st.error("Invalid OpenWeather API Key. Please check the key in the sidebar and make sure it is active.", icon="🔑")
+        else:
+            st.error(f"Weather API request failed with status code {e.response.status_code}.")
+        return None
+    except requests.exceptions.RequestException as e:
+        st.error(f"Failed to connect to the weather service. Check your internet connection.")
+        return None
+def check_for_alerts(weather_data: Dict) -> List:
+    """Checks weather data against predefined thresholds to generate alerts."""
+    alerts = []
+    if not weather_data:
+        return alerts
+
+    # Rule 1: Heavy Rain Warning
+    if weather_data.get("total_rainfall", 0) > 10:
+        alerts.append((
+            "warning",
+            f"**Heavy Rain Warning:** {weather_data['total_rainfall']:.1f} mm of rain expected in the next 24 hours. Ensure proper drainage to avoid waterlogging."
+        ))
+
+    # Rule 2: Heat Stress Alert
+    if weather_data.get("max_temp", 0) > 10:
+        alerts.append((
+            "error",
+            f"**Heat Stress Alert:** Temperature may reach {weather_data['max_temp']:.1f}°C. Provide irrigation to crops to reduce heat stress."
+        ))
+
+    # Rule 3: High Wind Advisory
+    if weather_data.get("wind_speed", 0) > 20:
+        alerts.append((
+            "warning",
+            f"**High Wind Advisory:** Wind speeds may reach {weather_data['wind_speed']:.1f} km/h. Protect young or vulnerable plants."
+        ))
+    
+    return alerts
+
+@st.cache_resource(show_spinner="Loading crop prediction model...")
+def load_crop_model():
+    """
+    Loads the preprocessor and model from disk.
+    Uses caching to ensure this is only done once per session.
+    """
+    try:
+        preprocessor_path = os.path.join(MODEL_PATH, "preprocessor.pkl")
+        model_path = os.path.join(MODEL_PATH, "model.pkl")
+
+        with open(preprocessor_path, 'rb') as f:
+            preprocessor = pickle.load(f)
+
+        with open(model_path, 'rb') as f:
+            model = pickle.load(f)
+
+        return preprocessor, model
+    except FileNotFoundError:
+        st.error(f"Model or preprocessor file not found in '{MODEL_PATH}' directory. Please make sure 'preprocessor.pkl' and 'model.pkl' are present.")
+        return None, None
+    except Exception as e:
+        st.error(f"An error occurred while loading the models: {e}")
+        return None, None
+    
+    
+# <<< NEW FUNCTION START: Text-to-Speech conversion
+@st.cache_data(show_spinner="Generating audio...")
+def text_to_speech(text: str, language: str) -> bytes:
+    """Converts text to speech using gTTS and returns audio bytes."""
+    lang_code_map = {
+        "English": "en", "Malayalam": "ml", "Hindi": "hi",
+        "Spanish": "es", "French": "fr", "German": "de",
+        "Chinese": "zh-CN", "Arabic": "ar"
+    }
+    lang_code = lang_code_map.get(language, 'en')
+
+    try:
+        tts = gTTS(text=text, lang=lang_code, tld="co.in", slow=False)
+        audio_fp = io.BytesIO()
+        tts.write_to_fp(audio_fp)
+        audio_fp.seek(0)
+        return audio_fp.read()
+    except Exception as e:
+        st.error(f"Failed to generate audio: {e}")
+        return None
+# <<< NEW FUNCTION END
+
+@st.cache_data(show_spinner=False)
+def get_all_threads() -> List[str]:
+    try:
+        response = requests.get(f"{API_URL}/threads", timeout=5)
+        response.raise_for_status()
+        return response.json().get("threads", [])
+    except requests.exceptions.RequestException as e:
+        st.error(f"Failed to fetch threads: {e}")
+        return []
+
+@st.cache_data(show_spinner=False)
+def get_documents() -> List[str]:
+    try:
+        response = requests.get(f"{API_URL}/documents", timeout=5)
+        response.raise_for_status()
+        return response.json().get("documents", [])
+    except requests.exceptions.RequestException as e:
+        st.error(f"Failed to fetch document list: {e}")
+        return []
+
+@st.cache_data(show_spinner=False)
+def get_processing_status() -> Dict:
+    try:
+        response = requests.get(f"{API_URL}/processing_status", timeout=5)
+        response.raise_for_status()
+        return response.json()
+    except requests.exceptions.RequestException as e:
+        st.error(f"Failed to fetch processing status: {e}")
+        return {"total_documents": 0, "processed_chunks": 0}
+
+def create_new_thread() -> str:
+    try:
+        response = requests.post(f"{API_URL}/new_thread", timeout=5)
+        response.raise_for_status()
+        return response.json().get("thread_id", "")
+    except requests.exceptions.RequestException as e:
+        st.error(f"Failed to create new thread: {e}")
+        return ""
+
+def load_thread(thread_id: str) -> List[Dict]:
+    try:
+        response = requests.get(f"{API_URL}/load_thread/{thread_id}", timeout=5)
+        response.raise_for_status()
+        return response.json()
+    except requests.exceptions.RequestException as e:
+        st.error(f"Failed to load thread {thread_id}: {e}")
+        return []
+
+def send_message(thread_id: str, messages: List[Dict], language: str = "English") -> List[Dict]:
+    try:
+        payload = {"thread_id": thread_id, "messages": messages, "language": language}
+        response = requests.post(f"{API_URL}/chat", json=payload, timeout=60)
+        response.raise_for_status()
+        return response.json()
+    except requests.exceptions.RequestException as e:
+        st.error(f"Failed to send message: {e}")
+        return []
+
+
+def log_feedback(thread_id: str, msg_index: int, rating: int):
+    """Logs feedback for a specific message."""
+    try:
+        payload = {"thread_id": thread_id, "message_index": msg_index, "rating": rating}
+        requests.post(f"{API_URL}/log-feedback", json=payload, timeout=10)
+    except requests.exceptions.RequestException as e:
+        # Fail silently on the frontend or show a minor error
+        print(f"Could not log feedback: {e}")
+
+def escalate_to_expert(thread_id: str):
+    """Calls the backend to escalate a conversation."""
+    try:
+        payload = {"thread_id": thread_id}
+        response = requests.post(f"{API_URL}/escalate-query", json=payload, timeout=30)
+        response.raise_for_status()
+        st.success("✅ Your query has been sent to an expert for review!")
+    except requests.exceptions.RequestException as e:
+        st.error(f"Failed to escalate query: {e}")
+
+
+# -------------------- Session State Initialization --------------------
+# (Combined the duplicated blocks for cleanliness)
+if 'thread_id' not in st.session_state:
+    st.session_state.thread_id = create_new_thread() or str(uuid.uuid4())
+if 'message_history' not in st.session_state:
+    st.session_state.message_history = []
+if 'chat_threads' not in st.session_state:
+    all_threads = get_all_threads()
+    updated_threads = [st.session_state.thread_id]
+    for thread in all_threads:
+        if thread not in updated_threads:
+            updated_threads.append(thread)
+    st.session_state.chat_threads = updated_threads
+if 'voice_lang' not in st.session_state:
+    st.session_state.voice_lang = "English"
+if 'last_transcription' not in st.session_state:
+    st.session_state.last_transcription = ""
+
+if 'feedback' not in st.session_state:
+    st.session_state.feedback = {}
+
+if 'temp_val' not in st.session_state:
+    st.session_state.temp_val = 25.5
+    
+if 'humidity_val' not in st.session_state:
+    st.session_state.humidity_val = 75.0
+    
+if 'rainfall_val' not in st.session_state:
+    st.session_state.rainfall_val = 200.0
+
+if 'planner_result' not in st.session_state:
+    st.session_state.planner_result = None
+
+if 'uploaded_files_data' not in st.session_state:
+    st.session_state.uploaded_files_data = []
+
+if 'pending_file_context' not in st.session_state:
+    st.session_state.pending_file_context = ""
+
+# -------------------- Sidebar Controls --------------------
+with st.sidebar:
+    st.title("⚙️ Controls")
+    st.divider()
+
+    if st.button("➕ New Chat", use_container_width=True):
+        new_id = create_new_thread()
+        if new_id:
+            st.session_state.thread_id = new_id
+        else:
+            st.session_state.thread_id = str(uuid.uuid4())
+        st.session_state.message_history = []
+        st.session_state.chat_threads = get_all_threads() or [st.session_state.thread_id]
+        st.rerun()
+
+    language = st.selectbox(
+        "Response Language",
+        ["English", "Malayalam", "Hindi", "Spanish", "French", "German", "Chinese", "Arabic"],
+        index=0
+    )
+    
+    st.divider()
+    st.subheader("🌦️ Weather Data")
+    selected_district = st.selectbox(
+        "Select Your District",
+        options=list(KERALA_DISTRICT_COORDS.keys()),
+        index=0 # Default to the first district
+    )
+    
+    st.divider()
+    st.subheader("🚨 Proactive Alerts")
+    if not OPENWEATHER_API_KEY:
+        st.info("OpenWeather API key not configured. Please add OPENWEATHER_API_KEY to your .env file.")
+    else:
+        # Cache the alert check to avoid calling the API on every single interaction
+        @st.cache_data(ttl=600) # Cache results for 10 minutes
+        def get_alerts_for_district(district, key):
+            coords = KERALA_DISTRICT_COORDS.get(district)
+            if coords:
+                weather_data = get_weather_data(coords[0], coords[1], key)
+                if weather_data:
+                    return check_for_alerts(weather_data)
+            return []
+
+        # Run the alert check
+        alerts = get_alerts_for_district(selected_district, OPENWEATHER_API_KEY)
+
+        if not alerts:
+            st.success("✅ Conditions look good. No alerts for your district.")
+        else:
+            for alert_type, message in alerts:
+                if alert_type == "error":
+                    st.error(message, icon="🔥")
+                elif alert_type == "warning":
+                    st.warning(message, icon="⚠️")
+                else:
+                    st.info(message, icon="ℹ️")
+    
+    st.divider()
+    st.subheader("🎤 Voice Input")
+    st.info("Record your question here.")
+    audio_bytes = st_audiorec.st_audiorec()
+
+    if audio_bytes:
+        st.audio(audio_bytes, format="audio/wav")
+        if st.button("Send Voice Query", use_container_width=True, type="primary"):
+            files = {"file": ("voice_query.wav", audio_bytes, "audio/wav")}
+            params = {"language": language}
+            try:
+                response = requests.post(f"{API_URL}/voice_query", files=files, data=params, timeout=60)
+                if response.status_code == 200:
+                    result = response.json()
+                    transcription = result.get("transcription")
+                    if transcription:
+                        st.session_state.voice_input = transcription
+                        st.success("Voice query transcribed!")
+                        st.rerun()
+                    else:
+                        st.error("Failed to get transcription from response.")
+            except requests.exceptions.RequestException as e:
+                st.error(f"Could not connect to voice service: {e}")
+
+    st.divider()
+    st.subheader("📚 Knowledge Base")
+    with st.expander("System Status", expanded=False):
+        status = get_processing_status()
+        total_docs = status.get("total_documents", 0)
+        processed_chunks = status.get("processed_chunks", 0)
+        if total_docs > 0 and processed_chunks > 0:
+            st.success("🟢 Ready")
+        elif total_docs > 0:
+            st.warning("🟠 Processing...")
+        else:
+            st.info("⚪ No documents loaded")
+        st.metric("Documents", total_docs)
+        st.metric("Chunks", processed_chunks)
+    st.divider()
+    st.subheader("My Conversations")
+    for idx, thread_id in enumerate(st.session_state.chat_threads[:10]):
+        short_id = thread_id[:8]
+        if st.button(f"💬 {short_id}...", key=f"chat_{idx}", use_container_width=True):
+            st.session_state.thread_id = thread_id
+            st.session_state.message_history = load_thread(thread_id)
+            st.rerun()
+
+# -------------------- Main UI --------------------
+st.title("🌾 Digital Krishi Officer - കൃഷി സഹായി")
+st.caption("AI-powered farming assistant for Kerala farmers")
+
+# Show notification if user clicked a suggested question
+if st.session_state.get('switch_to_chat', False):
+    st.success("✅ Question ready! Navigate to the **💬 Ask Expert** tab to see your question.", icon="💬")
+
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "💬 Ask Expert",
+    "🌿 Crop Disease Detection",
+    "📊 Crop Recommender",
+    "🗓️ Crop Schedule Planner",
+    "📈 Mandi Prices"
+])
+
+# -------------------- Chatbot Tab --------------------
+with tab1:
+    # Check if we should show a notification from crop planner
+    if st.session_state.get('switch_to_chat', False):
+        st.info("💬 Question loaded from Crop Planner. Press Enter or click to send!")
+        st.session_state.switch_to_chat = False  # Clear the flag
+    
+    chat_container = st.container(height=400)
+
+    
+    with chat_container:
+        # We use enumerate to get an index for unique keys
+        for idx, msg in enumerate(st.session_state.message_history):
+            role = msg.get('role', 'assistant')
+            content = msg.get('content', '')
+            with st.chat_message(role):
+                st.markdown(content)
+                # Add the "Read Aloud" button only for assistant messages
+                if role == 'assistant':
+                    feedback_key = f"feedback_{idx}"
+                    feedback_given = st.session_state.feedback.get(feedback_key)
+                    # We create 5 columns to neatly space out all the buttons
+                    col1, col2, col3, col4, col5 = st.columns([2, 1, 1, 2, 5])
+                    
+                    # Column 1: Read Aloud Button
+                    with col1:
+                        if st.button("🔊 Read", key=f"read_aloud_{idx}"):
+                            audio_bytes = text_to_speech(content, language)
+                            if audio_bytes:
+                                # Display the audio player right below the button
+                                st.audio(audio_bytes, format="audio/mp3")
+
+                    # Column 2: Thumbs Up Button
+                    with col2:
+                        if st.button("👍", key=f"thumbs_up_{idx}", disabled=bool(feedback_given)):
+                            st.session_state.feedback[feedback_key] = "👍"
+                            log_feedback(st.session_state.thread_id, idx, 1)
+                            st.rerun()
+                    
+                    # Column 3: Thumbs Down Button
+                    with col3:
+                        if st.button("👎", key=f"thumbs_down_{idx}", disabled=bool(feedback_given)):
+                            st.session_state.feedback[feedback_key] = "👎"
+                            log_feedback(st.session_state.thread_id, idx, -1)
+                            st.rerun()
+
+                    # Column 4: Conditional Escalate Button
+                    # This only appears if the user has clicked "👎"
+                    if st.session_state.feedback.get(feedback_key) == "👎":
+                        with col4:
+                            if st.button("Escalate", key=f"escalate_{idx}"):
+                                escalate_to_expert(st.session_state.thread_id)
+                                st.session_state.feedback[feedback_key] = "escalated"
+                    
+                    # Display confirmation messages below the main content
+                    if st.session_state.feedback.get(feedback_key) == "👍":
+                        st.caption("Thanks for your feedback!")
+                    if st.session_state.feedback.get(feedback_key) == "escalated":
+                        st.caption("This query has been escalated to an expert.")
+                    
+                    # Display follow-up questions if this is the last message
+                    follow_up_questions = msg.get('follow_up_questions', [])
+                    if follow_up_questions and idx == len(st.session_state.message_history) - 1:
+                        st.markdown("**💡 Related questions you might ask:**")
+                        for q_idx, question in enumerate(follow_up_questions):
+                            if st.button(f"❓ {question}", key=f"followup_{idx}_{q_idx}", use_container_width=True):
+                                st.session_state.pending_input = question
+                                st.rerun()
+                
+                # Display attached files for user messages
+                if role == 'user' and msg.get('attached_files'):
+                    with st.expander("📎 Attached Files", expanded=False):
+                        for file_info in msg['attached_files']:
+                            st.caption(f"📄 {file_info['filename']} ({file_info['file_type']})")
+                            if file_info.get('preview'):
+                                st.image(f"data:image/png;base64,{file_info['preview']}", width=200)
+    # <<< MODIFICATION END
+
+    # File upload section
+    st.markdown("---")
+    upload_col1, upload_col2 = st.columns([3, 1])
+    
+    with upload_col1:
+        uploaded_files = st.file_uploader(
+            "📎 Attach files (images, PDFs, documents)",
+            type=['jpg', 'jpeg', 'png', 'gif', 'pdf', 'txt', 'csv', 'docx'],
+            accept_multiple_files=True,
+            key="file_uploader",
+            help="Upload images, PDFs, or documents to discuss with the AI"
+        )
+    
+    with upload_col2:
+        if uploaded_files:
+            if st.button("🔄 Process Files", use_container_width=True):
+                with st.spinner("Processing uploaded files..."):
+                    st.session_state.uploaded_files_data = []
+                    file_contexts = []
+                    
+                    for uploaded_file in uploaded_files:
+                        try:
+                            # Send file to backend for processing
+                            files = {"file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type)}
+                            response = requests.post(f"{API_URL}/process-file-upload", files=files, timeout=30)
+                            
+                            if response.status_code == 200:
+                                file_data = response.json()
+                                st.session_state.uploaded_files_data.append(file_data)
+                                file_contexts.append(f"\n\n[File: {file_data['filename']}]\n{file_data['extracted_text']}")
+                                st.success(f"✅ Processed: {file_data['filename']}")
+                            else:
+                                st.error(f"❌ Failed to process {uploaded_file.name}")
+                        except Exception as e:
+                            st.error(f"Error processing {uploaded_file.name}: {str(e)}")
+                    
+                    # Store combined file context
+                    if file_contexts:
+                        st.session_state.pending_file_context = "\n".join(file_contexts)
+    
+    # Display processed files
+    if st.session_state.uploaded_files_data:
+        st.info(f"📎 {len(st.session_state.uploaded_files_data)} file(s) ready to discuss")
+        with st.expander("View extracted content", expanded=False):
+            for file_data in st.session_state.uploaded_files_data:
+                st.markdown(f"**{file_data['filename']}** ({file_data['file_type']})")
+                if file_data.get('preview'):
+                    st.image(f"data:image/png;base64,{file_data['preview']}", width=150)
+                with st.container():
+                    st.text_area(
+                        "Extracted text:",
+                        file_data['extracted_text'][:500] + "..." if len(file_data['extracted_text']) > 500 else file_data['extracted_text'],
+                        height=100,
+                        disabled=True,
+                        key=f"preview_{file_data['filename']}"
+                    )
+                st.markdown("---")
+
+    user_input = None
+    if 'voice_input' in st.session_state and st.session_state.voice_input:
+        user_input = st.session_state.pop('voice_input')
+    elif 'pending_input' in st.session_state and st.session_state.pending_input:
+        user_input = st.session_state.pop('pending_input')
+    else:
+        user_input = st.chat_input("Type your message here...")
+
+    if user_input:
+        # Combine user input with file context if files were uploaded
+        full_message = user_input
+        attached_files_info = []
+        
+        if st.session_state.pending_file_context:
+            full_message = user_input + st.session_state.pending_file_context
+            attached_files_info = st.session_state.uploaded_files_data.copy()
+            # Clear file context after using
+            st.session_state.pending_file_context = ""
+            st.session_state.uploaded_files_data = []
+        
+        # Store message with attachment info
+        user_message = {"role": "user", "content": full_message}
+        if attached_files_info:
+            user_message["attached_files"] = attached_files_info
+        
+        st.session_state.message_history.append(user_message)
+        
+        with st.chat_message("user"):
+            st.markdown(user_input)  # Display only the text, not the file content
+            if attached_files_info:
+                st.caption(f"📎 {len(attached_files_info)} file(s) attached")
+
+        with st.spinner("Thinking..."):
+            # Prepare messages for API - use full_message with file content
+            api_messages = st.session_state.message_history.copy()
+            # Replace the last message content with full_message for API
+            api_messages[-1] = {"role": "user", "content": full_message}
+            
+            ai_messages = send_message(
+                st.session_state.thread_id,
+                api_messages,
+                language
+            )
+
+        if ai_messages:
+            for ai_msg in ai_messages:
+                with st.chat_message("assistant"):
+                    st.markdown(ai_msg.get('content', ''))
+                st.session_state.message_history.append(ai_msg)
+            
+            get_all_threads.clear()
+            all_threads = get_all_threads()
+            updated_threads = [st.session_state.thread_id]
+            for thread in all_threads:
+                if thread not in updated_threads:
+                    updated_threads.append(thread)
+            st.session_state.chat_threads = updated_threads
+            st.rerun()
+
+# -------------------- Disease Prediction Tab --------------------
+# (This section remains unchanged)
+with tab2:
+    st.header("🔬 Disease Prediction from Medical Images")
+    st.info("Upload a medical image for AI-powered disease prediction")
+
+    upload_col, result_col = st.columns([1, 1])
+
+    with upload_col:
+        st.subheader("Upload Image")
+        uploaded_file = st.file_uploader(
+            "Choose a medical image",
+            type=["jpg", "jpeg", "png"],
+            help="Supported formats: JPG, JPEG, PNG"
+        )
+
+        if uploaded_file:
+            st.image(uploaded_file, caption="Uploaded Image", use_column_width=True)
+
+            if st.button("🔍 Analyze Image", type="primary", use_container_width=True):
+                with st.spinner("Analyzing image..."):
+                    try:
+                        uploaded_file.seek(0)
+                        file_tuple = (
+                            uploaded_file.name,
+                            uploaded_file.read(),
+                            uploaded_file.type or "application/octet-stream"
+                        )
+                        response = requests.post(
+                            f"{API_URL}/api/predict-disease/",
+                            files={"file": file_tuple},
+                            timeout=60
+                        )
+
+                        if response.status_code == 200:
+                            st.session_state.prediction_results = response.json()
+                            st.success("Analysis complete!")
+                        else:
+                            st.error(f"Analysis failed: {response.status_code}")
+                            if response.text:
+                                st.error(f"Error details: {response.text}")
+
+                    except requests.exceptions.RequestException as e:
+                        st.error(f"Request failed: {e}")
+                    except Exception as e:
+                        st.error(f"Unexpected error: {e}")
+
+    with result_col:
+        st.subheader("Analysis Results")
+
+        if 'prediction_results' in st.session_state and st.session_state.prediction_results:
+            results = st.session_state.prediction_results
+            prediction = results.get('prediction', 'No prediction available')
+            probabilities = results.get("probabilities", [])
+
+            st.metric("Predicted Disease", prediction)
+
+            if probabilities:
+                try:
+                    top_prob = max(probabilities)
+                    st.metric("Confidence", f"{top_prob:.2%}")
+
+                    st.divider()
+                    st.subheader("Probability Distribution")
+
+                    if len(probabilities) > 1:
+                        labels = [f"Class {i}" for i in range(len(probabilities))]
+                        df = pd.DataFrame({'Class': labels, 'Probability': probabilities})
+                        df = df.sort_values('Probability', ascending=False)
+                        st.bar_chart(df.set_index('Class'))
+
+                        st.subheader("Top Predictions")
+                        for _, row in df.head(3).iterrows():
+                            st.write(f"**{row['Class']}**: {row['Probability']:.2%}")
+                    else:
+                        st.info("Single class prediction")
+
+                except Exception as e:
+                    st.error(f"Error processing probabilities: {e}")
+                    st.json(probabilities)
+            else:
+                st.warning("No probability information available")
+
+            st.divider()
+            if st.button("💬 Ask about this prediction in chat"):
+                question = f"I just received a disease prediction of '{prediction}' from an uploaded image. Can you tell me more about this condition and its remedies?"
+                st.session_state.pending_input = question
+                st.info("Go to the 'Ask Expert' tab to see the question.")
+                st.rerun()
+        else:
+            st.info("Upload and analyze an image to see results here")
+
+# -------------------- Dashboard Tab --------------------
+with tab3:
+    st.header("🌱 Find the Best Crop for Your Land")
+    st.info("Enter your soil and environmental conditions below to get a crop recommendation.")
+
+    # Load the preprocessor and model
+    preprocessor, model = load_crop_model()
+
+    if preprocessor and model:
+        if st.button("Fetch Live Weather Data for Selected District", use_container_width=True):
+            if not OPENWEATHER_API_KEY:
+                st.error("OpenWeather API key not configured. Please add OPENWEATHER_API_KEY to your .env file.")
+            else:
+                with st.spinner(f"Fetching weather for {selected_district}..."):
+                    coords = KERALA_DISTRICT_COORDS[selected_district]
+                    weather_data = get_weather_data(coords[0], coords[1], OPENWEATHER_API_KEY)
+                    if weather_data:
+                        # Update session state, which will automatically update the widgets
+                        st.session_state.temp_val = round(weather_data["temperature"], 1)
+                        st.session_state.humidity_val = round(weather_data["humidity"], 1)
+                        st.session_state.rainfall_val = round(weather_data["total_rainfall"], 1)
+                        st.success("✅ Weather data fetched and updated below!")
+        st.markdown("---")
+        col1, col2 = st.columns(2)
+
+        with col1:
+            n_val = st.number_input("Nitrogen (N) Ratio in Soil", min_value=0, max_value=150, value=90, help="e.g., 90 kg/ha")
+            p_val = st.number_input("Phosphorous (P) Ratio in Soil", min_value=0, max_value=150, value=45, help="e.g., 45 kg/ha")
+            k_val = st.number_input("Potassium (K) Ratio in Soil", min_value=0, max_value=210, value=45, help="e.g., 45 kg/ha")
+            ph_val = st.number_input("Soil pH Value", min_value=0.0, max_value=14.0, value=6.5, step=0.1, help="Scale from 0-14")
+
+        with col2:
+            temp_val = st.slider("Temperature (°C)", min_value=0.0, max_value=50.0, value=float(st.session_state.temp_val), step=0.1)
+    
+            humidity_val = st.slider("Relative Humidity (%)", min_value=0.0, max_value=100.0, value=float(st.session_state.humidity_val), step=0.1)
+
+            rainfall_val = st.number_input("Seasonal Rainfall (mm)",min_value=0.0,max_value=400.0,value=200.0, step=0.1,help="Enter the average rainfall for the entire crop season in mm (e.g., 250).")
+        st.divider()
+
+        if st.button("🌾 Predict Best Crop", use_container_width=True, type="primary"):
+            try:
+                # Create a DataFrame from the inputs in the correct order
+                input_data = pd.DataFrame({
+                    'N': [n_val],
+                    'P': [p_val],
+                    'K': [k_val],
+                    'temperature': [temp_val],
+                    'humidity': [humidity_val],
+                    'ph': [ph_val],
+                    'rainfall': [rainfall_val]
+                })
+
+                # 1. Scale the input data using the loaded preprocessor
+                scaled_data = preprocessor.transform(input_data)
+                
+                # 2. Make a prediction using the loaded model
+                prediction = model.predict(scaled_data)
+                
+                # 3. Display the result
+                predicted_crop = prediction[0]
+                st.success(f"### The recommended crop for these conditions is: **{predicted_crop.title()}**")
+
+                # Add a button to ask the chatbot about this crop
+                if st.button(f"💬 Ask about growing {predicted_crop.title()}"):
+                    question = f"The model recommended I grow '{predicted_crop}'. Can you give me a guide on how to cultivate it in Kerala?"
+                    st.session_state.pending_input = question
+                    st.info("Go to the 'Ask Expert' tab to see the question.")
+                    st.rerun()
+
+            except Exception as e:
+                st.error(f"An error occurred during prediction: {e}")
+    else:
+        st.warning("Crop recommendation model is currently unavailable. Please check the server logs.")
+
+
+
+with tab4:
+    st.header("🗓️ Crop Activity Planner (AI-Powered)")
+    st.info(
+        "Create personalized crop plans with automated activity scheduling and proactive notifications. "
+        "The system generates complete timelines based on planting dates and sends reminders before each activity."
+    )
+    
+    # Initialize session state for crop planner
+    if 'crop_plans' not in st.session_state:
+        st.session_state.crop_plans = []
+    if 'show_create_form' not in st.session_state:
+        st.session_state.show_create_form = False
+    
+    # View selector
+    view_mode = st.radio(
+        "Select View",
+        ["📋 My Active Plans", "➕ Create New Plan", "📊 Plan Analytics"],
+        horizontal=True,
+        key="planner_view_mode"
+    )
+    
+    # ==================== CREATE NEW PLAN ====================
+    if view_mode == "➕ Create New Plan":
+        st.subheader("Create New Crop Plan")
+        
+        # Show suggested questions if plan was just created
+        if st.session_state.get('plan_created', False):
+            st.success("🎉 Your crop plan has been created successfully!")
+            st.markdown("---")
+            st.markdown("### 💡 Suggested Next Steps")
+            st.info("Click on any question below to get expert guidance in the chat:")
+            
+            crop_name = st.session_state.get('created_crop_name', 'crop')
+            district = st.session_state.get('created_district', 'your district')
+            current_stage = st.session_state.get('created_current_stage', 'current stage')
+            
+            # Generate context-aware suggestions
+            suggestions = [
+                f"What are the best fertilizers for {crop_name} during {current_stage}?",
+                f"How should I manage irrigation during {current_stage} of {crop_name}?",
+                f"What pests and diseases should I watch out for in {crop_name} at this stage?",
+                f"What are the weather considerations for {crop_name} in {district}?",
+                f"How can I improve the yield of my {crop_name} crop?",
+                f"What are the upcoming activities I should prepare for after {current_stage}?"
+            ]
+            
+            # Create two columns for better layout
+            col1, col2 = st.columns(2)
+            
+            for idx, suggestion in enumerate(suggestions):
+                with col1 if idx % 2 == 0 else col2:
+                    if st.button(
+                        f"❓ {suggestion}",
+                        key=f"suggestion_{idx}",
+                        use_container_width=True,
+                        type="secondary"
+                    ):
+                        # Set the question to be used in chat
+                        st.session_state.pending_input = suggestion
+                        st.session_state.plan_created = False  # Clear the flag
+                        st.session_state.switch_to_chat = True
+                        st.rerun()
+            
+            st.markdown("---")
+            
+            # Add button to dismiss suggestions
+            if st.button("✅ Continue Planning", use_container_width=True):
+                st.session_state.plan_created = False
+                st.rerun()
+        
+        with st.form("create_crop_plan_form"):
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                user_phone = st.text_input(
+                    "📱 Phone Number (with country code)",
+                    placeholder="+91XXXXXXXXXX",
+                    help="Used for SMS notifications"
+                )
+                
+                state = st.selectbox(
+                    "🗺️ State",
+                    ["Kerala", "Tamil Nadu", "Karnataka"],
+                    index=0
+                )
+                
+                district = st.selectbox(
+                    "📍 District",
+                    ["Thiruvananthapuram", "Kollam", "Pathanamthitta", "Alappuzha", 
+                     "Kottayam", "Idukki", "Ernakulam", "Thrissur", "Palakkad", 
+                     "Malappuram", "Kozhikode", "Wayanad", "Kannur", "Kasaragod"]
+                )
+            
+            with col2:
+                # Fetch available crops
+                try:
+                    crops_response = requests.get(f"{API_URL}/available-crops/{state}")
+                    available_crops = crops_response.json().get("crops", [])
+                except:
+                    available_crops = ["Paddy-I (Kharif)", "Paddy-II (Rabi)", "Coconut", "Black Pepper", "Banana"]
+                
+                selected_crop = st.selectbox(
+                    "🌾 Crop Type",
+                    available_crops
+                )
+                
+                variety = st.text_input("🌱 Variety (optional)", placeholder="e.g., Jaya, Basmati")
+                
+                area_col1, area_col2 = st.columns([2, 1])
+                with area_col1:
+                    area_value = st.number_input("📏 Land Area", min_value=0.1, value=1.0, step=0.1)
+                with area_col2:
+                    area_unit = st.selectbox("Unit", ["hectares", "acres", "square_meters"])
+            
+            st.divider()
+            
+            col3, col4 = st.columns(2)
+            
+            with col3:
+                planting_date = st.date_input(
+                    "📅 Planting/Start Date",
+                    value=datetime.today(),
+                    help="Date when crop was planted or will be planted"
+                )
+                
+                current_stage = st.text_input(
+                    "🔄 Current Stage",
+                    placeholder="e.g., Land Preparation, Sowing, Transplanting",
+                    help="What stage is your crop currently in?"
+                )
+            
+            with col4:
+                last_activity_date = st.date_input(
+                    "📆 Last Activity Completion Date",
+                    value=datetime.today(),
+                    help="When did you complete the last activity?"
+                )
+                
+                soil_type = st.selectbox(
+                    "🪨 Soil Type (optional)",
+                    ["", "Laterite", "Alluvial", "Clayey", "Sandy", "Loamy"]
+                )
+                
+                irrigation_type = st.selectbox(
+                    "💧 Irrigation Type (optional)",
+                    ["", "Rainfed", "Drip", "Sprinkler", "Basin", "Flood"]
+                )
+            
+            st.divider()
+            st.subheader("🔔 Notification Preferences")
+            
+            notif_col1, notif_col2 = st.columns(2)
+            
+            with notif_col1:
+                enable_notifications = st.checkbox("Enable SMS Notifications", value=True)
+                send_on_day = st.checkbox("Send notification on activity day", value=True)
+            
+            with notif_col2:
+                reminder_3_day = st.checkbox("3 days before reminder", value=True)
+                reminder_1_day = st.checkbox("1 day before  reminder", value=True)
+                notification_time = st.time_input("⏰ Notification Time", value=datetime.strptime("08:00", "%H:%M").time())
+            
+            notification_language = st.selectbox(
+                "🌐 Notification Language",
+                ["en", "ml", "hi"],
+                format_func=lambda x: {"en": "English", "ml": "Malayalam", "hi": "Hindi"}[x]
+            )
+            
+            submit_button = st.form_submit_button("✨ Generate Crop Plan", use_container_width=True, type="primary")
+        
+        if submit_button:
+            if not user_phone or not current_stage:
+                st.error("Please fill in all required fields (Phone Number and Current Stage)")
+            else:
+                with st.spinner("Generating personalized crop plan..."):
+                    try:
+                        # Prepare reminder days
+                        reminder_days = []
+                        if reminder_3_day:
+                            reminder_days.append(3)
+                        if reminder_1_day:
+                            reminder_days.append(1)
+                        
+                        # Prepare request payload
+                        payload = {
+                            "user_id": user_phone,
+                            "state": state,
+                            "district": district,
+                            "crops": [{
+                                "crop_name": selected_crop,
+                                "variety": variety if variety else None,
+                                "area_value": area_value,
+                                "area_unit": area_unit,
+                                "planting_date": planting_date.strftime("%Y-%m-%d"),
+                                "current_stage": current_stage,
+                                "last_activity_date": last_activity_date.strftime("%Y-%m-%d"),
+                                "soil_type": soil_type if soil_type else None,
+                                "irrigation_type": irrigation_type if irrigation_type else None
+                            }],
+                            "notification_preferences": {
+                                "enabled": enable_notifications,
+                                "reminder_days_before": reminder_days,
+                                "send_on_activity_day": send_on_day,
+                                "notification_time": notification_time.strftime("%H:%M"),
+                                "language": notification_language
+                            }
+                        }
+                        
+                        # Call API
+                        response = requests.post(f"{API_URL}/create-crop-plan", json=payload)
+                        
+                        if response.status_code == 200:
+                            result = response.json()
+                            st.success(f"✅ {result.get('message', 'Plan created successfully!')}")
+                            st.balloons()
+                            
+                            # Fetch updated plans from GET endpoint to ensure consistent structure
+                            try:
+                                plans_response = requests.get(f"{API_URL}/get-crop-plan/{user_phone}")
+                                if plans_response.status_code == 200:
+                                    plans_result = plans_response.json()
+                                    st.session_state.crop_plans = plans_result.get("plans", [])
+                            except:
+                                st.session_state.crop_plans = []
+                            
+                            # Store plan creation success for showing suggestions
+                            st.session_state.plan_created = True
+                            st.session_state.created_crop_name = selected_crop
+                            st.session_state.created_district = district
+                            st.session_state.created_current_stage = current_stage
+                            st.rerun()
+                        else:
+                            st.error(f"Failed to create plan: {response.text}")
+                    
+                    except Exception as e:
+                        st.error(f"Error creating plan: {str(e)}")
+    
+    # ==================== VIEW ACTIVE PLANS ====================
+    elif view_mode == "📋 My Active Plans":
+        st.subheader("My Active Crop Plans")
+        
+        # Fetch plans from backend
+        user_phone = st.text_input(
+            "Enter your phone number",
+            placeholder="+91XXXXXXXXXX",
+            key="view_plans_phone"
+        )
+        
+        if st.button("🔍 Load My Plans", use_container_width=True):
+            if user_phone:
+                with st.spinner("Fetching your plans..."):
+                    try:
+                        response = requests.get(f"{API_URL}/get-crop-plan/{user_phone}")
+                        if response.status_code == 200:
+                            result = response.json()
+                            st.session_state.crop_plans = result.get("plans", [])
+                            
+                            if len(st.session_state.crop_plans) == 0:
+                                st.info("No active plans found. Create a new plan to get started!")
+                        else:
+                            st.error("Failed to load plans")
+                    except Exception as e:
+                        st.error(f"Error loading plans: {str(e)}")
+        
+        # Display plans
+        if st.session_state.crop_plans:
+            for plan in st.session_state.crop_plans:
+                with st.expander(f"🌾 {plan['crop_name']} - {plan.get('variety', '')} ({plan['area']['value']} {plan['area']['unit']})", expanded=True):
+                    # Plan summary
+                    col1, col2, col3, col4 = st.columns(4)
+                    
+                    with col1:
+                        st.metric("📅 Planting Date", plan['planting_date'])
+                    with col2:
+                        st.metric("🌾 Expected Harvest", plan['expected_harvest_date'])
+                    with col3:
+                        progress_pct = plan['progress']['completion_percentage']
+                        st.metric("✅ Progress", f"{progress_pct}%")
+                    with col4:
+                        completed = plan['progress']['completed_activities']
+                        total = plan['progress']['total_activities']
+                        st.metric("📊 Activities", f"{completed}/{total}")
+                    
+                    # Next activity highlight
+                    if plan.get('next_activity'):
+                        next_act = plan['next_activity']
+                        st.info(f"🔔 **Next Activity:** {next_act['activity_name']} on {next_act['planned_date']}")
+                    
+                    st.divider()
+                    
+                    # Activities timeline
+                    st.write("### 📋 Activity Timeline")
+                    
+                    # Handle both 'activities' and 'planned_activities' keys
+                    activities_list = plan.get('activities', plan.get('planned_activities', []))
+                    
+                    for activity in activities_list:
+                        status = activity['status']
+                        
+                        # Status icon and color
+                        if status == "completed":
+                            icon = "✅"
+                            color = "green"
+                        elif status == "in_progress":
+                            icon = "🔄"
+                            color = "blue"
+                        elif status == "delayed":
+                            icon = "⚠️"
+                            color = "red"
+                        else:
+                            icon = "⏳"
+                            color = "gray"
+                        
+                        activity_date = activity.get('adjusted_date') or activity['planned_date']
+                        
+                        with st.container():
+                            act_col1, act_col2, act_col3 = st.columns([3, 2, 2])
+                            
+                            with act_col1:
+                                st.markdown(f"{icon} **{activity['activity_name']}**")
+                            with act_col2:
+                                st.text(f"📅 {activity_date}")
+                            with act_col3:
+                                if status in ["pending", "in_progress"]:
+                                    if st.button(f"Mark Complete", key=f"complete_{activity['activity_id']}"):
+                                        # Update activity status
+                                        try:
+                                            update_payload = {
+                                                "plan_id": plan['plan_id'],
+                                                "activity_id": activity['activity_id'],
+                                                "status": "completed",
+                                                "completed_date": datetime.today().strftime("%Y-%m-%d")
+                                            }
+                                            update_response = requests.post(
+                                                f"{API_URL}/update-activity-status",
+                                                json=update_payload
+                                            )
+                                            if update_response.status_code == 200:
+                                                st.success("Activity marked as completed!")
+                                                st.rerun()
+                                        except Exception as e:
+                                            st.error(f"Error: {str(e)}")
+                    
+                    st.divider()
+                    
+                    # Add suggested questions for this plan
+                    st.markdown("#### 💡 Ask Questions About This Plan")
+                    plan_suggestions = [
+                        f"What should I do for the next activity in my {plan['crop_name']} plan?",
+                        f"How can I optimize yield for my {plan['crop_name']} crop?",
+                        f"What are common issues in {plan['crop_name']} at my current stage?"
+                    ]
+                    
+                    sugg_col1, sugg_col2, sugg_col3 = st.columns(3)
+                    for idx, suggestion in enumerate(plan_suggestions):
+                        with [sugg_col1, sugg_col2, sugg_col3][idx]:
+                            if st.button(
+                                f"❓ {suggestion[:50]}...",
+                                key=f"plan_sugg_{plan['plan_id']}_{idx}",
+                                use_container_width=True,
+                                help=suggestion
+                            ):
+                                st.session_state.pending_input = suggestion
+                                st.session_state.switch_to_chat = True
+                                st.rerun()
+                    
+                    st.divider()
+                    
+                    # Cancel plan button
+                    if st.button(f"🗑️ Cancel Plan", key=f"cancel_{plan['plan_id']}", type="secondary"):
+                        try:
+                            delete_response = requests.delete(f"{API_URL}/cancel-plan/{plan['plan_id']}")
+                            if delete_response.status_code == 200:
+                                st.success("Plan cancelled successfully!")
+                                st.rerun()
+                        except Exception as e:
+                            st.error(f"Error: {str(e)}")
+        else:
+            st.info("👆 Enter your phone number and click 'Load My Plans' to view your crop schedules.")
+    
+    # ==================== PLAN ANALYTICS ====================
+    elif view_mode == "📊 Plan Analytics":
+        st.subheader("Detailed Plan Analytics")
+        
+        # Input section for selecting plan
+        user_phone = st.text_input(
+            "📱 Enter Phone Number",
+            placeholder="+91XXXXXXXXXX",
+            key="analytics_phone"
+        )
+        
+        if st.button("🔍 Load Plans for Analytics", use_container_width=True):
+            if user_phone:
+                with st.spinner("Fetching your plans..."):
+                    try:
+                        response = requests.get(f"{API_URL}/get-crop-plan/{user_phone}")
+                        if response.status_code == 200:
+                            result = response.json()
+                            st.session_state.analytics_plans = result.get("plans", [])
+                            
+                            if len(st.session_state.analytics_plans) == 0:
+                                st.info("No active plans found.")
+                        else:
+                            st.error("Failed to load plans")
+                    except Exception as e:
+                        st.error(f"Error loading plans: {str(e)}")
+        
+        # Display analytics if plans exist
+        if 'analytics_plans' in st.session_state and st.session_state.analytics_plans:
+            # Let user select which plan to analyze
+            plan_options = {
+                f"{plan['crop_name']} ({plan['planting_date']})": plan['plan_id']
+                for plan in st.session_state.analytics_plans
+            }
+            
+            selected_plan_name = st.selectbox(
+                "Select Plan to Analyze",
+                list(plan_options.keys())
+            )
+            
+            selected_plan_id = plan_options[selected_plan_name]
+            
+            if st.button("📊 Load Analytics", use_container_width=True):
+                with st.spinner("Generating analytics..."):
+                    try:
+                        analytics_response = requests.get(f"{API_URL}/plan-analytics/{selected_plan_id}")
+                        if analytics_response.status_code == 200:
+                            analytics_data = analytics_response.json()['analytics']
+                            st.session_state.current_analytics = analytics_data
+                        else:
+                            st.error("Failed to load analytics")
+                    except Exception as e:
+                        st.error(f"Error loading analytics: {str(e)}")
+            
+            # Display analytics if loaded
+            if 'current_analytics' in st.session_state:
+                analytics = st.session_state.current_analytics
+                
+                # Header
+                st.markdown(f"## 🌾 {analytics['crop_name']} - Detailed Analytics")
+                st.divider()
+                
+                # Key Metrics Row 1
+                st.markdown("### 📊 Overall Progress")
+                metric_row1_col1, metric_row1_col2, metric_row1_col3, metric_row1_col4 = st.columns(4)
+                
+                with metric_row1_col1:
+                    st.metric(
+                        "Completion",
+                        f"{analytics['progress']['completion_percentage']}%",
+                        delta=None
+                    )
+                
+                with metric_row1_col2:
+                    health_score = analytics['health_score']['score']
+                    rating = analytics['health_score']['rating']
+                    st.metric(
+                        "Health Score",
+                        f"{health_score}%",
+                        delta=rating
+                    )
+                
+                with metric_row1_col3:
+                    st.metric(
+                        "On-Time Rate",
+                        f"{analytics['progress']['on_time_completion_rate']}%"
+                    )
+                
+                with metric_row1_col4:
+                    st.metric(
+                        "Days Since Planting",
+                        f"{analytics['days_since_planting']}"
+                    )
+                
+                st.divider()
+                
+                # Timeline Information
+                st.markdown("### 📅 Timeline")
+                timeline_col1, timeline_col2, timeline_col3 = st.columns(3)
+                
+                with timeline_col1:
+                    st.metric("🌱 Planting Date", analytics['planting_date'])
+                
+                with timeline_col2:
+                    st.metric("🌾 Expected Harvest", analytics['expected_harvest_date'])
+                
+                with timeline_col3:
+                    days_remaining = analytics['days_until_harvest']
+                    st.metric("⏳ Days to Harvest", days_remaining)
+                
+                st.divider()
+                
+                # Activity Status Breakdown
+                st.markdown("### 📋 Activity Status Breakdown")
+                activity_col1, activity_col2, activity_col3, activity_col4 = st.columns(4)
+                
+                with activity_col1:
+                    st.metric(
+                        "✅ Completed",
+                        analytics['progress']['completed_activities']
+                    )
+                
+                with activity_col2:
+                    st.metric(
+                        "🔄 In Progress",
+                        analytics['progress']['in_progress_activities']
+                    )
+                
+                with activity_col3:
+                    st.metric(
+                        "⏳ Pending",
+                        analytics['progress']['pending_activities']
+                    )
+                
+                with activity_col4:
+                    st.metric(
+                        "⚠️ Delayed",
+                        analytics['progress']['delayed_activities']
+                    )
+                
+                # Visual progress bar
+                progress_percentage = analytics['progress']['completion_percentage']
+                st.progress(progress_percentage / 100)
+                
+                st.divider()
+                
+                # Critical Activities
+                st.markdown("### 🔴 Critical Activities Status")
+                critical_col1, critical_col2, critical_col3 = st.columns(3)
+                
+                with critical_col1:
+                    st.metric(
+                        "Total Critical",
+                        analytics['critical_activities']['total']
+                    )
+                
+                with critical_col2:
+                    st.metric(
+                        "Completed",
+                        analytics['critical_activities']['completed']
+                    )
+                
+                with critical_col3:
+                    st.metric(
+                        "Completion Rate",
+                        f"{analytics['critical_activities']['completion_rate']}%"
+                    )
+                
+                st.divider()
+                
+                # Cost Analysis
+                st.markdown("### 💰 Cost Analysis")
+                cost_col1, cost_col2, cost_col3 = st.columns(3)
+                
+                total_cost = analytics['cost_analysis']['total_estimated_cost']
+                completed_cost = analytics['cost_analysis']['completed_cost']
+                pending_cost = analytics['cost_analysis']['pending_cost']
+                
+                with cost_col1:
+                    st.metric(
+                        "Total Estimated Cost",
+                        f"₹{total_cost:,.2f}"
+                    )
+                
+                with cost_col2:
+                    st.metric(
+                        "Spent So Far",
+                        f"₹{completed_cost:,.2f}",
+                        delta=f"{(completed_cost/total_cost*100):.1f}%" if total_cost > 0 else "0%"
+                    )
+                
+                with cost_col3:
+                    st.metric(
+                        "Remaining Cost",
+                        f"₹{pending_cost:,.2f}"
+                    )
+                
+                # Cost breakdown chart
+                st.markdown("#### 📊 Cost Distribution")
+                import plotly.graph_objects as go
+                
+                fig = go.Figure(data=[go.Pie(
+                    labels=['Spent', 'Remaining'],
+                    values=[completed_cost, pending_cost],
+                    marker=dict(colors=['#4CAF50', '#FFC107']),
+                    hole=.3
+                )])
+                fig.update_layout(
+                    title="Cost Breakdown",
+                    height=350
+                )
+                st.plotly_chart(fig, use_container_width=True)
+                
+                st.divider()
+                
+                # Area Information
+                st.markdown("### 🏞️ Area Details")
+                area_col1, area_col2 = st.columns(2)
+                
+                with area_col1:
+                    st.metric(
+                        "Cultivated Area",
+                        f"{analytics['area']['value']} {analytics['area']['unit']}"
+                    )
+                
+                with area_col2:
+                    st.metric(
+                        "Area in Hectares",
+                        f"{analytics['area']['hectares']} ha"
+                    )
+                
+                # Performance Insights
+                st.divider()
+                st.markdown("### 💡 Performance Insights")
+                
+                # Generate insights based on metrics
+                insights = []
+                
+                if health_score >= 80:
+                    insights.append("✅ Excellent progress! Your plan is on track.")
+                elif health_score >= 60:
+                    insights.append("👍 Good progress. Keep maintaining the schedule.")
+                else:
+                    insights.append("⚠️ Attention needed. Some activities are delayed.")
+                
+                if analytics['progress']['on_time_completion_rate'] >= 80:
+                    insights.append("🎯 Great time management! Most activities completed on schedule.")
+                elif analytics['progress']['on_time_completion_rate'] < 50:
+                    insights.append("⏰ Consider improving adherence to scheduled dates.")
+                
+                if analytics['progress']['delayed_activities'] > 0:
+                    insights.append(f"⚠️ You have {analytics['progress']['delayed_activities']} delayed activities that need attention.")
+                
+                if analytics['critical_activities']['completion_rate'] < analytics['progress']['completion_percentage']:
+                    insights.append("🔴 Focus on completing critical activities to avoid impact on yield.")
+                
+                for insight in insights:
+                    st.info(insight)
+
+
+
+
+with tab5:
+    st.header("📈 Real-Time Mandi Price Lookup")
+    st.info("Select your district, crop, and date to get the latest market prices from Agmarknet.")
+
+    kerala_crops = [
+        "Paddy", "Coconut", "Pepper", "Banana", "Rubber", "Cashew", "Tapioca",
+        "Arecanut", "Cardamom", "Ginger", "Turmeric", "Coffee"
+    ]
+
+    # We will use two columns for a cleaner layout
+    col1, col2 = st.columns(2)
+    with col1:
+        selected_district = st.selectbox(
+            "1. Select Your District",
+            options=list(KERALA_DISTRICTS),
+            key="mandi_district"
+        )
+        selected_crop = st.selectbox(
+            "2. Select Your Crop",
+            options=kerala_crops,
+            key="mandi_crop"
+        )
+    with col2:
+        selected_date = st.date_input("3. Select Date", value=datetime.today())
+        # <<< CHANGE START: Add new optional input for Market >>>
+        selected_market = st.text_input("4. Enter Market Name (Optional)",
+                                        placeholder="e.g., Koduvayoor")
+        # <<< CHANGE END >>>
+
+    if st.button("🔍 Fetch Market Prices", use_container_width=True, type="primary"):
+        if not selected_crop:
+            st.warning("Please select a crop.")
+        else:
+            with st.spinner(f"Fetching prices for {selected_crop}..."):
+                # <<< CHANGE START: Pass the market to the function >>>
+                price_data = fetch_mandi_prices(selected_date,
+                                                selected_district,
+                                                selected_crop,
+                                                selected_market)
+                if price_data:
+                    # Convert data to a pandas DataFrame for easier handling
+                    df = pd.DataFrame(price_data)
+                    st.session_state.mandi_data = df # Save to session state
+                else:
+                    st.session_state.mandi_data = pd.DataFrame() # Clear old data if none found
+
+    # Display the results if they exist in the session state
+    if 'mandi_data' in st.session_state and not st.session_state.mandi_data.empty:
+        df = st.session_state.mandi_data
+        st.divider()
+        st.subheader(f"Prices for '{selected_crop}' in {selected_district} on {selected_date.strftime('%d %B, %Y')}")
+
+        # --- Display Key Metrics ---
+        avg_modal_price = df['modal_price'].mean()
+        max_price = df['max_price'].max()
+        market_with_max_price = df.loc[df['max_price'].idxmax()]['market']
+
+        metric_col1, metric_col2 = st.columns(2)
+        metric_col1.metric(
+            label="Average Modal Price (per Quintal)",
+            value=f"₹ {avg_modal_price:,.2f}"
+        )
+        metric_col2.metric(
+            label="Highest Price Found",
+            value=f"₹ {max_price:,.2f}",
+            help=f"In {market_with_max_price} market"
+        )
+
+        # --- Display Data Table ---
+        st.dataframe(
+            df[['market', 'min_price', 'max_price', 'modal_price']],
+            use_container_width=True
+        )
+
+        # --- Display Bar Chart ---
+        st.subheader("Price Comparison Across Markets")
+        chart_data = df.set_index('market')[['min_price', 'max_price', 'modal_price']]
+        st.bar_chart(chart_data)                    
