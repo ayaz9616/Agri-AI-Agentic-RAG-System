@@ -25,11 +25,14 @@ router.post('/', protect, async (req, res) => {
 
     const response = await sendChatMessage(message, req.user._id.toString(), userProfile);
 
+    // Python backend returns array with single message object
+    const aiMessage = Array.isArray(response) ? response[0] : response;
+    
     res.json({
       success: true,
-      message: response.response || response.message,
-      intent: response.intent,
-      metadata: response.metadata
+      message: aiMessage.content || aiMessage.message,
+      followUpQuestions: aiMessage.follow_up_questions,
+      role: aiMessage.role
     });
   } catch (error) {
     console.error('Chat error:', error.message);
