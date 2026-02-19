@@ -914,6 +914,7 @@ def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: 
     formatted_date = arrival_date.strftime("%d-%b-%Y")
     api_url = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
 
+    # Build params more flexibly - don't hardcode variety and grade
     params = {
         "api-key": api_key,
         "format": "json",
@@ -921,14 +922,12 @@ def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: 
         "limit": "100",
         "filters[state.keyword]": "Kerala",
         "filters[district]": district,
-        "filters[market]": market,
-        "filters[commodity]": commodity,
-        "filters[variety]": "Palayamthodan",
-        "filters[grade]": "Medium"
+        "filters[commodity]": commodity
     }
+    
     if market:
         params["filters[market]"] = market.title()
-    # <<< ADD THIS LINE FOR DEBUGGING >>>
+    
     logger.info(f"Requesting Mandi data with params: {params}")
 
     try:
@@ -938,7 +937,11 @@ def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: 
 
         records = api_data.get("records", [])
         if not records:
-            return MandiPriceResponse(data=[], message="No price data found for the selected crop, district, and date.")
+            # Return helpful message instead of error
+            return MandiPriceResponse(
+                data=[], 
+                message=f"No price data found for {commodity} in {district} on {formatted_date}. Try a different date or check if the market operates on this day."
+            )
 
         price_data = []
         for record in records:
@@ -950,23 +953,42 @@ def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: 
                     max_price=float(record.get("max_price", 0.0)),
                     modal_price=float(record.get("modal_price", 0.0))
                 ))
-            except (ValueError, TypeError):
-                logger.warning(f"Skipping record with invalid price data: {record}")
+            except (ValueError, TypeError) as e:
+                logger.warning(f"Skipping record with invalid price data: {record}, error: {e}")
                 continue
         
-        return MandiPriceResponse(data=price_data, message="Data fetched successfully.")
+        if not price_data:
+            return MandiPriceResponse(
+                data=[], 
+                message="Data was found but prices could not be parsed. The API may have returned unexpected data format."
+            )
+        
+        return MandiPriceResponse(
+            data=price_data, 
+            message=f"Found {len(price_data)} market price records for {commodity} in {district}."
+        )
 
     except requests.exceptions.HTTPError as e:
-        logger.error(f"HTTP Error fetching mandi data: {e.response.text}")
-        # Pass the original error detail from the government portal if available
-        error_detail = f"Failed to fetch data from the government portal. Status: {e.response.status_code}"
-        raise HTTPException(status_code=500, detail=error_detail)
+        logger.error(f"HTTP Error fetching mandi data: {e.response.status_code} - {e.response.text}")
+        # Return more helpful error message
+        if e.response.status_code == 401:
+            raise HTTPException(status_code=500, detail="Invalid API key for government data portal. Please check DATA_GOV_API_KEY.")
+        elif e.response.status_code == 403:
+            raise HTTPException(status_code=503, detail="Access forbidden to government data portal. API key may be inactive or rate limited.")
+        else:
+            raise HTTPException(status_code=503, detail=f"Government data portal returned error {e.response.status_code}. Please try again later.")
+    except requests.exceptions.Timeout:
+        logger.error(f"Timeout connecting to government data portal")
+        raise HTTPException(status_code=503, detail="Government data portal is taking too long to respond. Please try again later.")
+    except requests.exceptions.ConnectionError as e:
+        logger.error(f"Connection Error fetching mandi data: {e}")
+        raise HTTPException(status_code=503, detail="Cannot connect to government data portal. Please check your internet connection and try again later.")
     except requests.exceptions.RequestException as e:
         logger.error(f"Request Error fetching mandi data: {e}")
-        raise HTTPException(status_code=503, detail="Could not connect to the government data portal. Please try again later.")
+        raise HTTPException(status_code=503, detail="Network error while fetching data from government portal. Please try again later.")
     except Exception as e:
-        logger.error(f"An unexpected error occurred while fetching mandi prices: {e}")
-        raise HTTPException(status_code=500, detail="An internal server error occurred.")
+        logger.error(f"Unexpected error in mandi prices endpoint: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
 
 
 @app.post("/schedule-notification")
@@ -1388,6 +1410,63 @@ async def predict_disease(file: UploadFile = File(...)):
             except:
                 pass
         raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {str(e)}")
+
+
+class CropPredictionRequest(BaseModel):
+    n: float
+    p: float
+    k: float
+    temperature: float
+    humidity: float
+    ph: float
+    rainfall: float
+
+
+@app.post("/api/predict-crop/")
+def predict_crop(request: CropPredictionRequest):
+    """
+    Simple rule-based crop recommendation system for Kerala.
+    In production, this would use a trained ML model.
+    """
+    try:
+        # Extract values
+        n, p, k = request.n, request.p, request.k
+        temp, humidity, ph, rainfall = request.temperature, request.humidity, request.ph, request.rainfall
+        
+        # Simple rule-based logic for Kerala crops
+        if rainfall > 200 and humidity > 70:
+            if temp > 25 and ph >= 5.5 and ph <= 7.5:
+                if n > 80:
+                    prediction = "rice"
+                else:
+                    prediction = "coconut"
+            elif temp > 20 and temp <= 25:
+                prediction = "pepper"
+            else:
+                prediction = "banana"
+        elif rainfall > 100 and rainfall <= 200:
+            if temp > 25:
+                if k > 50:
+                    prediction = "banana"
+                else:
+                    prediction = "tapioca"
+            else:
+                prediction = "ginger"
+        else:  # Low rainfall
+            if temp > 30:
+                prediction = "coconut"
+            elif ph > 6.5:
+                prediction = "turmeric"
+            else:
+                prediction = "cashew"
+        
+        logger.info(f"Crop prediction request: N={n}, P={p}, K={k}, temp={temp}, humidity={humidity}, ph={ph}, rainfall={rainfall} -> {prediction}")
+        
+        return {"prediction": prediction}
+        
+    except Exception as e:
+        logger.error(f"Crop prediction error: {e}")
+        raise HTTPException(status_code=500, detail=f"Crop prediction failed: {str(e)}")
 
 
 @app.post("/log-feedback")

@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000';
 
 const aiClient = axios.create({
   baseURL: AI_SERVICE_URL,
@@ -11,10 +11,19 @@ const aiClient = axios.create({
 });
 
 export const sendChatMessage = async (message, userId, userProfile = {}) => {
+  // Generate a thread_id for the user's conversation (could be stored in DB per user)
+  const thread_id = `user_${userId}`;
+  
   const { data } = await aiClient.post('/chat', {
-    message,
-    user_id: userId,
-    user_profile: userProfile
+    thread_id,
+    messages: [
+      {
+        role: 'user',
+        content: message
+      }
+    ],
+    language: 'English',
+    user_id: userId
   });
   return data;
 };
