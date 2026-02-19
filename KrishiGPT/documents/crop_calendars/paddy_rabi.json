@@ -1,0 +1,343 @@
+{
+  "crop_name": "Paddy-II (Rabi)",
+  "region": "Kerala",
+  "season": "Rabi",
+  "total_duration_days": 105,
+  "activities": [
+    {
+      "activity_id": "paddy_rabi_01",
+      "stage_name": "Land Preparation",
+      "sequence_order": 1,
+      "start_day": 0,
+      "end_day": 5,
+      "duration_days": 5,
+      "description": "Prepare land after monsoon. Less intensive than Kharif as soil is already moist.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 18, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["heavy_rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Organic manure",
+          "quantity_per_hectare": 5000,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Light ploughing 1-2 times",
+        "Level the field",
+        "Apply organic manure",
+        "Ensure good drainage"
+      ],
+      "cost_estimate_per_hectare": 6000,
+      "labor_hours": 30
+    },
+    {
+      "activity_id": "paddy_rabi_02",
+      "stage_name": "Seed Treatment and Nursery Sowing",
+      "sequence_order": 2,
+      "start_day": 5,
+      "end_day": 10,
+      "duration_days": 5,
+      "description": "Treat seeds and establish nursery. Use short duration varieties (100-105 days) suitable for Rabi season.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 22, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["frost", "cold_wave"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Seeds",
+          "quantity_per_hectare": 35,
+          "unit": "kg"
+        },
+        {
+          "input_name": "Seed treatment chemical",
+          "quantity_per_hectare": 0.1,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Use short duration varieties like Uma, Bhadra, Kanchana",
+        "Treat seeds with Carbendazim @ 2g/kg",
+        "Soak and incubate for sprouting",
+        "Sow in prepared nursery beds"
+      ],
+      "cost_estimate_per_hectare": 2000,
+      "labor_hours": 12
+    },
+    {
+      "activity_id": "paddy_rabi_03",
+      "stage_name": "Nursery Management",
+      "sequence_order": 3,
+      "start_day": 10,
+      "end_day": 28,
+      "duration_days": 18,
+      "description": "Maintain nursery for 18-20 days. Rabi nursery requires less time than Kharif.",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 20, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["frost", "fog"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea for nursery",
+          "quantity_per_hectare": 1.5,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Maintain adequate water",
+        "Apply Urea on 8th day",
+        "Protect from cold and fog",
+        "Harden seedlings before transplanting"
+      ],
+      "cost_estimate_per_hectare": 800,
+      "labor_hours": 15
+    },
+    {
+      "activity_id": "paddy_rabi_04",
+      "stage_name": "Main Field Preparation and Transplanting",
+      "sequence_order": 4,
+      "start_day": 28,
+      "end_day": 32,
+      "duration_days": 4,
+      "description": "Puddle main field and transplant 18-20 day old seedlings. Slightly closer spacing for Rabi.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 20, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["frost", "fog", "extreme_cold"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Seedlings",
+          "quantity_per_hectare": 90000,
+          "unit": "plants"
+        }
+      ],
+      "instructions": [
+        "Puddle and level field",
+        "Transplant younger seedlings (18-20 days)",
+        "Use 2-3 seedlings per hill",
+        "Maintain 15cm x 15cm spacing",
+        "Ensure adequate water supply"
+      ],
+      "cost_estimate_per_hectare": 9000,
+      "labor_hours": 65
+    },
+    {
+      "activity_id": "paddy_rabi_05",
+      "stage_name": "First Fertilizer Application",
+      "sequence_order": 5,
+      "start_day": 32,
+      "end_day": 34,
+      "duration_days": 2,
+      "description": "Apply basal fertilizers. Rabi crop requires slightly higher N (100:50:50 NPK).",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 18, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 72,
+          "unit": "kg"
+        },
+        {
+          "input_name": "SSP",
+          "quantity_per_hectare": 312,
+          "unit": "kg"
+        },
+        {
+          "input_name": "MOP",
+          "quantity_per_hectare": 83,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply basal: 1/3 Urea + Full SSP + 1/2 MOP",
+        "Broadcast uniformly",
+        "Maintain water level"
+      ],
+      "cost_estimate_per_hectare": 4500,
+      "labor_hours": 6
+    },
+    {
+      "activity_id": "paddy_rabi_06",
+      "stage_name": "First Weeding",
+      "sequence_order": 6,
+      "start_day": 45,
+      "end_day": 50,
+      "duration_days": 5,
+      "description": "Remove weeds at 15-20 DAT. Weed pressure is generally lower in Rabi season.",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 18, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": []
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Use cono weeder or manual weeding",
+        "Weed pressure is lower than Kharif",
+        "Incorporate weeds into soil"
+      ],
+      "cost_estimate_per_hectare": 2000,
+      "labor_hours": 30
+    },
+    {
+      "activity_id": "paddy_rabi_07",
+      "stage_name": "Second Fertilizer Application",
+      "sequence_order": 7,
+      "start_day": 52,
+      "end_day": 54,
+      "duration_days": 2,
+      "description": "Apply second dose at tillering stage (20 DAT).",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 18, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 72,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply 1/3 Urea as top dressing",
+        "Broadcast uniformly"
+      ],
+      "cost_estimate_per_hectare": 900,
+      "labor_hours": 4
+    },
+    {
+      "activity_id": "paddy_rabi_08",
+      "stage_name": "Third Fertilizer Application",
+      "sequence_order": 8,
+      "start_day": 70,
+      "end_day": 72,
+      "duration_days": 2,
+      "description": "Final fertilizer application at panicle initiation (38-40 DAT).",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 20, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["rain"]
+      },
+      "inputs_required": [
+        {
+          "input_name": "Urea",
+          "quantity_per_hectare": 72,
+          "unit": "kg"
+        },
+        {
+          "input_name": "MOP",
+          "quantity_per_hectare": 83,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Apply remaining 1/3 Urea + 1/2 MOP",
+        "Critical for grain development"
+      ],
+      "cost_estimate_per_hectare": 1600,
+      "labor_hours": 4
+    },
+    {
+      "activity_id": "paddy_rabi_09",
+      "stage_name": "Pest and Disease Monitoring",
+      "sequence_order": 9,
+      "start_day": 50,
+      "end_day": 95,
+      "duration_days": 45,
+      "description": "Monitor for pests and diseases. Blast disease is more common in Rabi due to cooler weather.",
+      "critical": false,
+      "weather_requirements": {
+        "temperature_range": {"min": 18, "max": 32, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": []
+      },
+      "inputs_required": [
+        {
+          "input_name": "Fungicide (if needed)",
+          "quantity_per_hectare": 0.5,
+          "unit": "kg"
+        }
+      ],
+      "instructions": [
+        "Scout regularly for blast symptoms",
+        "Apply Tricyclazole preventively if conditions favor blast",
+        "Monitor for BPH and apply control measures if needed"
+      ],
+      "cost_estimate_per_hectare": 2000,
+      "labor_hours": 15
+    },
+    {
+      "activity_id": "paddy_rabi_10",
+      "stage_name": "Water Management",
+      "sequence_order": 10,
+      "start_day": 32,
+      "end_day": 95,
+      "duration_days": 63,
+      "description": "Maintain optimal water levels. Water availability is critical in Rabi as there's no monsoon.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 18, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": []
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Ensure reliable irrigation source",
+        "Maintain 2-3 cm water initially",
+        "Increase to 5 cm during flowering",
+        "Drain 10 days before harvest",
+        "Practice efficient water use"
+      ],
+      "cost_estimate_per_hectare": 3000,
+      "labor_hours": 25
+    },
+    {
+      "activity_id": "paddy_rabi_11",
+      "stage_name": "Harvesting",
+      "sequence_order": 11,
+      "start_day": 100,
+      "end_day": 105,
+      "duration_days": 5,
+      "description": "Harvest at physiological maturity. Rabi crop matures 10-15 days earlier than Kharif.",
+      "critical": true,
+      "weather_requirements": {
+        "temperature_range": {"min": 20, "max": 35, "unit": "celsius"},
+        "rainfall_suitable": false,
+        "avoid_conditions": ["rain", "morning_dew"]
+      },
+      "inputs_required": [],
+      "instructions": [
+        "Harvest when grains are golden yellow",
+        "Moisture content should be 20-22%",
+        "Cut, bundle, and thresh immediately",
+        "Dry to 14% moisture for storage"
+      ],
+      "cost_estimate_per_hectare": 9000,
+      "labor_hours": 70
+    }
+  ],
+  "regional_variations": {
+    "north_kerala": {
+      "adjustments": "Risk of blast disease higher due to cooler nights. Apply fungicide preventively."
+    },
+    "south_kerala": {
+      "adjustments": "Can use slightly longer duration varieties. Better water availability from residual monsoon."
+    }
+  }
+}
