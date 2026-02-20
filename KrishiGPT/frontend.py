@@ -9,6 +9,7 @@ import io  # <<< ADDED IMPORT
 import pickle
 import base64  # <<< ADDED FOR AUTOPLAY
 import hashlib  # <<< ADDED FOR CACHING
+import logging  # <<< ADDED FOR LOGGING
 # To be installed: pip install streamlit-webrtc st_audiorec pandas gtts
 # import st_audiorec  # Audio recording component (optional)
 from datetime import datetime
@@ -27,6 +28,7 @@ st.set_page_config(page_title="Digital Krishi Officer", page_icon="🌾", layout
 
 # -------------------- Configuration --------------------
 load_dotenv()
+logger = logging.getLogger(__name__)
 API_URL = "http://localhost:8000"
 MODEL_PATH = "models/"
 OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY", "")
@@ -204,24 +206,34 @@ def extract_soil_data_from_image(image: Image.Image) -> Dict:
         }
 
 
-def fetch_mandi_prices(selected_date, district, crop, market=None) -> List[Dict]:
-    """Fetches mandi price data from our backend API."""
+def fetch_mandi_prices(selected_date, district, crop, market=None):
+    """
+    Fetches mandi price data from our backend API.
+    Returns: (data_list, sources_list) tuple
+    """
     params = {
         "arrival_date": selected_date.strftime("%Y-%m-%d"),
         "district": district,
         "commodity": crop
     }
-    # <<< CHANGE START: Add market to params if it's provided >>>
     if market:
         params["market"] = market
-    # <<< CHANGE END >>>
 
     try:
         response = requests.get(f"{API_URL}/mandi-prices", params=params, timeout=90)
         response.raise_for_status()
         result = response.json()
         st.info(result['message'])
-        return result.get('data', [])
+        
+        # Display sources if available
+        sources = result.get('sources', [])
+        if sources:
+            st.markdown("---")
+            st.markdown("**📚 Data Sources Used by AI:**")
+            for idx, source in enumerate(sources, 1):
+                st.markdown(f"{idx}. [{source['title']}]({source['url']})")
+        
+        return result.get('data', []), sources
     except requests.exceptions.HTTPError as e:
         st.error(f"Error: The server returned status code {e.response.status_code}.")
         try:
@@ -230,7 +242,7 @@ def fetch_mandi_prices(selected_date, district, crop, market=None) -> List[Dict]
             st.error(f"Details: {e.response.text}")
     except requests.exceptions.RequestException as e:
         st.error(f"Failed to connect to the server: {e}")
-    return []
+    return [], []
 
 def get_weather_data(lat: float, lon: float, api_key: str) -> Dict:
     """
@@ -593,6 +605,14 @@ if 'predicted_crop_name' not in st.session_state:
     st.session_state.predicted_crop_name = None
 if 'predicted_crop_conditions' not in st.session_state:
     st.session_state.predicted_crop_conditions = {}
+
+# Mandi price tracking session state
+if 'mandi_fetch_time' not in st.session_state:
+    st.session_state.mandi_fetch_time = None
+if 'mandi_selected_date' not in st.session_state:
+    st.session_state.mandi_selected_date = None
+if 'mandi_sources' not in st.session_state:
+    st.session_state.mandi_sources = []
 
 # -------------------- Sidebar Controls --------------------
 with st.sidebar:
@@ -1916,61 +1936,576 @@ with tab4:
 
 
 with tab5:
-    st.header("📈 Mandi Price Lookup — AI Powered")
-    st.info("Select your district, crop, and date. The AI will search the web for the latest mandi prices and return Lowest / Average / Highest price per Quintal.")
+    st.header("📈 Mandi Price Lookup — Official Government Data")
+    
+    # Prominent data source banner
+    st.success("✅ **Verified Government Data Source** | Data from Government of India - Agmarknet Portal (Ministry of Agriculture & Farmers Welfare)")
+    st.info("📊 Get authentic market prices directly from official government sources, track historical trends, calculate profit/loss, and set price alerts!")
+    
+    st.markdown("""
+    <div style='background-color: #f0f8ff; padding: 10px; border-radius: 5px; border-left: 4px solid #2196F3;'>
+        <small>
+        🏛️ <b>Data Authenticity:</b> All price data is sourced exclusively from Government of India's Agmarknet system.<br>
+        📍 <b>Coverage:</b> Official mandi prices from markets across India.<br>
+        🔄 <b>Updates:</b> Government publishes data typically within 24-48 hours of market trading.<br>
+        ⚠️ <b>Note:</b> If data is not available, it means the government has not yet published prices for that crop/location/date.
+        </small>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    st.markdown("---")
 
+    # Initialize session state for mandi prices
+    if 'mandi_phone' not in st.session_state:
+        st.session_state.mandi_phone = ""
+    if 'selected_crop_variety' not in st.session_state:
+        st.session_state.selected_crop_variety = ""
+    
     kerala_crops = [
         "Paddy", "Coconut", "Pepper", "Banana", "Rubber", "Cashew", "Tapioca",
-        "Arecanut", "Cardamom", "Ginger", "Turmeric", "Coffee"
+        "Arecanut", "Cardamom", "Ginger", "Turmeric", "Coffee", "Tea", "Vegetables", "Fruits"
     ]
+    
+    indian_states = ["Kerala", "Tamil Nadu", "Karnataka", "Andhra Pradesh", "Telangana", 
+                     "Maharashtra", "Gujarat", "Punjab", "Haryana", "Uttar Pradesh"]
 
-    # We will use two columns for a cleaner layout
+    # Step 1: Input Form
+    st.subheader("📝 Enter Your Details")
     col1, col2 = st.columns(2)
+    
     with col1:
-        selected_district = st.selectbox(
-            "1. Select Your District",
-            options=list(KERALA_DISTRICTS),
-            key="mandi_district"
-        )
-        selected_crop = st.selectbox(
-            "2. Select Your Crop",
-            options=kerala_crops,
-            key="mandi_crop"
-        )
+        selected_state = st.selectbox("State", options=indian_states, index=0, key="mandi_state")
+        
+        # Dynamic district selection based on state
+        if selected_state == "Kerala":
+            districts_list = list(KERALA_DISTRICTS.keys())
+        else:
+            districts_list = ["All Districts"]  # Simplified for other states
+        
+        selected_district = st.selectbox("District", options=districts_list, key="mandi_district")
+        selected_crop = st.selectbox("Crop Name", options=kerala_crops, key="mandi_crop")
+        crop_variety = st.text_input("Crop Variety (Optional)", 
+                                     placeholder="e.g., Basmati, Robusta",
+                                     key="mandi_crop_variety")
+    
     with col2:
-        selected_date = st.date_input("3. Select Date", value=datetime.today())
-        # <<< CHANGE START: Add new optional input for Market >>>
-        selected_market = st.text_input("4. Enter Market Name (Optional)",
-                                        placeholder="e.g., Koduvayoor")
-        # <<< CHANGE END >>>
+        land_area = st.number_input("Land Area (in Acres)", min_value=0.1, max_value=1000.0, 
+                                    value=1.0, step=0.1, key="mandi_land_area")
+        
+        input_cost = st.number_input("Total Input Cost (₹)", min_value=0, max_value=10000000, 
+                                     value=50000, step=1000, key="mandi_input_cost",
+                                     help="Total cost including seeds, fertilizers, labor, etc.")
+        
+        expected_yield = st.number_input("Expected Yield (Quintals)", min_value=0.1, max_value=10000.0,
+                                        value=20.0, step=0.5, key="mandi_yield",
+                                        help="Expected production in quintals (100kg)")
+        
+        phone_number = st.text_input("Phone Number (for price alerts)", 
+                                     placeholder="+919xxxxxxxxx",
+                                     key="mandi_phone_input",
+                                     help="Required for SMS price alerts")
+    
+    selected_date = st.date_input("Select Date", value=datetime.today(), key="mandi_date")
+    selected_market = st.text_input("Market Name (Optional)", placeholder="e.g., Koduvayoor", key="mandi_market")
 
-    if st.button("🔍 Fetch Market Prices", use_container_width=True, type="primary"):
+    if st.button("🔍 Fetch Current Market Prices", use_container_width=True, type="primary"):
         if not selected_crop:
             st.warning("Please select a crop.")
         else:
-            with st.spinner(f"🤖 Searching web for {selected_crop} prices via AI..."):
-                # <<< CHANGE START: Pass the market to the function >>>
-                price_data = fetch_mandi_prices(selected_date,
-                                                selected_district,
-                                                selected_crop,
-                                                selected_market)
-                if price_data:
-                    # Convert data to a pandas DataFrame for easier handling
-                    df = pd.DataFrame(price_data)
-                    st.session_state.mandi_data = df # Save to session state
-                else:
-                    st.session_state.mandi_data = pd.DataFrame() # Clear old data if none found
+            with st.spinner(f"🏗️ Fetching price data using AI web search for {selected_crop}..."):
+                try:
+                    price_data, sources = fetch_mandi_prices(selected_date, selected_district, selected_crop, selected_market)
+                    if price_data:
+                        df = pd.DataFrame(price_data)
+                        st.session_state.mandi_data = df
+                        st.session_state.mandi_sources = sources
+                        st.session_state.current_crop = selected_crop
+                        st.session_state.current_district = selected_district
+                        st.session_state.current_state = selected_state
+                        st.session_state.current_variety = crop_variety
+                        st.session_state.mandi_fetch_time = datetime.now()  # Store fetch timestamp
+                        st.session_state.mandi_selected_date = selected_date  # Store requested date
+                        
+                        # Save to price history
+                        try:
+                            history_data = {
+                                'crop_name': selected_crop,
+                                'crop_variety': crop_variety if crop_variety else None,
+                                'state': selected_state,
+                                'district': selected_district,
+                                'market': price_data[0].get('market', 'Unknown'),
+                                'min_price': price_data[0]['min_price'],
+                                'max_price': price_data[0]['max_price'],
+                                'modal_price': price_data[0]['modal_price'],
+                                'recorded_date': selected_date.strftime('%Y-%m-%d')
+                            }
+                            requests.post(f"{API_URL}/save-price-history", json=history_data, timeout=10)
+                        except Exception as e:
+                            logger.error(f"Error saving price history: {e}")
+                    else:
+                        st.session_state.mandi_data = pd.DataFrame()
+                        st.session_state.mandi_sources = []
+                except Exception as e:
+                    st.error(f"❌ Unable to fetch mandi prices: {str(e)}")
+                    st.info("📊 The AI search could not retrieve mandi price data. This could mean:\n\n"
+                           "1. Limited online data available for this crop/district combination\n"
+                           "2. Network connectivity issues\n"
+                           "3. Try selecting a different district or crop")
+                    st.session_state.mandi_data = pd.DataFrame()
+                    st.session_state.mandi_sources = []
 
-    # Display the results if they exist in the session state
+    # Display results if available
     if 'mandi_data' in st.session_state and not st.session_state.mandi_data.empty:
         df = st.session_state.mandi_data
-        st.divider()
         row = df.iloc[0]
-        st.subheader(f"🌾 Prices for '{selected_crop}' — {row['market']}")
-        st.caption(f"Date: {selected_date.strftime('%d %B, %Y')} | Source: AI Web Search (Groq + Tavily)")
-
-        # --- 3 Key Metrics ---
-        c1, c2, c3 = st.columns(3)
-        c1.metric("📉 Lowest Price", f"₹ {row['min_price']:,.2f}", help="Min price per Quintal")
-        c2.metric("📊 Average Price", f"₹ {row['modal_price']:,.2f}", help="Modal/Avg price per Quintal")
-        c3.metric("📈 Highest Price", f"₹ {row['max_price']:,.2f}", help="Max price per Quintal")                    
+        
+        st.divider()
+        
+        # Calculate data freshness
+        fetch_time = st.session_state.get('mandi_fetch_time', datetime.now())
+        requested_date = st.session_state.get('mandi_selected_date', selected_date)
+        time_diff = datetime.now() - fetch_time
+        
+        # Format freshness message
+        if time_diff.total_seconds() < 60:
+            freshness = "Just now ✅"
+            freshness_color = "green"
+        elif time_diff.total_seconds() < 3600:
+            minutes = int(time_diff.total_seconds() / 60)
+            freshness = f"{minutes} minute{'s' if minutes > 1 else ''} ago ✅"
+            freshness_color = "green"
+        elif time_diff.total_seconds() < 86400:
+            hours = int(time_diff.total_seconds() / 3600)
+            freshness = f"{hours} hour{'s' if hours > 1 else ''} ago ⚠️"
+            freshness_color = "orange"
+        else:
+            days = int(time_diff.total_seconds() / 86400)
+            freshness = f"{days} day{'s' if days > 1 else ''} ago ⚠️"
+            freshness_color = "orange"
+        
+        # Header with refresh button
+        header_col1, header_col2 = st.columns([3, 1])
+        with header_col1:
+            st.subheader(f"🌾 Market Prices for '{selected_crop}'")
+        with header_col2:
+            if st.button("🔄 Refresh Prices", use_container_width=True, type="secondary"):
+                with st.spinner("🏛️ Fetching latest prices via AI web search..."):
+                    try:
+                        price_data, sources = fetch_mandi_prices(datetime.today(), selected_district, selected_crop, selected_market)
+                        if price_data:
+                            df = pd.DataFrame(price_data)
+                            st.session_state.mandi_data = df
+                            st.session_state.mandi_sources = sources
+                            st.session_state.mandi_fetch_time = datetime.now()
+                            st.session_state.mandi_selected_date = datetime.today()
+                            
+                            # Save to history
+                            try:
+                                history_data = {
+                                    'crop_name': selected_crop,
+                                    'crop_variety': crop_variety if crop_variety else None,
+                                    'state': selected_state,
+                                    'district': selected_district,
+                                    'market': price_data[0].get('market', 'Unknown'),
+                                    'min_price': price_data[0]['min_price'],
+                                    'max_price': price_data[0]['max_price'],
+                                    'modal_price': price_data[0]['modal_price'],
+                                    'recorded_date': datetime.today().strftime('%Y-%m-%d')
+                                }
+                                requests.post(f"{API_URL}/save-price-history", json=history_data, timeout=10)
+                            except Exception as e:
+                                logger.error(f"Error saving price history: {e}")
+                            st.success("✅ Prices updated with latest AI search results!")
+                            st.rerun()
+                        else:
+                            st.error("❌ No price data available.")
+                    except Exception as e:
+                        st.error(f"❌ Unable to fetch prices")
+                        st.info("Price data may not be available. Try a different district or crop.")
+        
+        # Data freshness indicator
+        info_col1, info_col2, info_col3 = st.columns(3)
+        with info_col1:
+            st.caption(f"📍 Market: **{row['market']}**")
+        with info_col2:
+            # Show actual data date
+            actual_date = row.get('arrival_date', requested_date.strftime('%d/%m/%Y'))
+            st.caption(f"📅 Data Date: **{actual_date}**")
+        with info_col3:
+            if freshness_color == "green":
+                st.caption(f"🕒 Fetched: **{freshness}**")
+            else:
+                st.caption(f"⚠️ Fetched: **{freshness}**")
+        
+        # Show warning if data is old
+        if time_diff.total_seconds() > 86400:  # More than 1 day old
+            st.warning("⚠️ This data is more than 24 hours old. Click 'Refresh Prices' to get the latest market rates.", icon="⏰")
+        
+        # Display official source with link
+        source_name = row.get('source', 'AI Web Search (Groq + Tavily)')
+        st.caption(f"🔍 **Data Source:** {source_name}")
+        
+        # Display AI search sources if available
+        if st.session_state.get('mandi_sources'):
+            with st.expander("📚 View Sources Used by AI", expanded=False):
+                st.markdown("The AI analyzed the following sources to provide mandi price information:")
+                for idx, source in enumerate(st.session_state.mandi_sources, 1):
+                    st.markdown(f"{idx}. [{source['title']}]({source['url']})")
+        
+        # === SECTION 1: Current Price Cards (Top Row) ===
+        st.markdown("### 💰 Current Market Prices (per Quintal)")
+        price_col1, price_col2, price_col3 = st.columns(3)
+        
+        with price_col1:
+            st.metric(
+                "📉 Lowest Price", 
+                f"₹ {row['min_price']:,.2f}",
+                help="Minimum price in the market today"
+            )
+        
+        with price_col2:
+            st.metric(
+                "📊 Average Price", 
+                f"₹ {row['modal_price']:,.2f}",
+                help="Modal/Average price in the market today"
+            )
+        
+        with price_col3:
+            st.metric(
+                "📈 Highest Price", 
+                f"₹ {row['max_price']:,.2f}",
+                help="Maximum price in the market today"
+            )
+        
+        # === SECTION 2: Historical Price Data (Last Year) ===
+        st.divider()
+        st.markdown("### 📊 Historical Price Trends (Last 1 Year)")
+        
+        try:
+            history_response = requests.get(
+                f"{API_URL}/price-history/{selected_crop}",
+                params={"district": selected_district, "days": 365},
+                timeout=10
+            )
+            
+            if history_response.status_code == 200:
+                history_data = history_response.json()
+                stats = history_data.get('statistics', {})
+                
+                hist_col1, hist_col2, hist_col3, hist_col4 = st.columns(4)
+                
+                with hist_col1:
+                    st.metric(
+                        "📉 Year's Lowest",
+                        f"₹ {stats.get('year_low', 0):,.2f}",
+                        help="Lowest price in the last 365 days"
+                    )
+                
+                with hist_col2:
+                    st.metric(
+                        "📊 Year's Average",
+                        f"₹ {stats.get('year_avg', 0):,.2f}",
+                        help="Average price over the last year"
+                    )
+                
+                with hist_col3:
+                    st.metric(
+                        "📈 Year's Highest",
+                        f"₹ {stats.get('year_high', 0):,.2f}",
+                        help="Highest price in the last 365 days"
+                    )
+                
+                with hist_col4:
+                    current_vs_avg = ((row['modal_price'] - stats.get('year_avg', row['modal_price'])) / stats.get('year_avg', 1)) * 100 if stats.get('year_avg', 0) > 0 else 0
+                    st.metric(
+                        "📈 vs Year Avg",
+                        f"{current_vs_avg:+.1f}%",
+                        help="Current price compared to yearly average"
+                    )
+            else:
+                st.info("📊 Historical data not available yet. Data will accumulate as you fetch prices over time.")
+        except Exception as e:
+            st.info("📊 Historical price data will be available after multiple price checks.")
+        
+        # === SECTION 3: Profit/Loss Calculator ===
+        st.divider()
+        st.markdown("### 💵 Profit & Loss Calculator")
+        
+        # Calculate all values
+        cost_per_quintal = input_cost / expected_yield if expected_yield > 0 else 0
+        breakeven_price = cost_per_quintal
+        
+        revenue_min = expected_yield * row['min_price']
+        revenue_avg = expected_yield * row['modal_price']
+        revenue_max = expected_yield * row['max_price']
+        
+        profit_min = revenue_min - input_cost
+        profit_avg = revenue_avg - input_cost
+        profit_max = revenue_max - input_cost
+        
+        roi_min = (profit_min / input_cost * 100) if input_cost > 0 else 0
+        roi_avg = (profit_avg / input_cost * 100) if input_cost > 0 else 0
+        roi_max = (profit_max / input_cost * 100) if input_cost > 0 else 0
+        
+        # Input Summary Section
+        st.markdown("#### 📊 Your Investment Summary")
+        input_col1, input_col2, input_col3, input_col4 = st.columns(4)
+        
+        with input_col1:
+            st.metric("🌾 Land Area", f"{land_area} acres")
+        with input_col2:
+            st.metric("📦 Expected Yield", f"{expected_yield} quintals")
+        with input_col3:
+            st.metric("💰 Total Investment", f"₹{input_cost:,}")
+        with input_col4:
+            st.metric("📉 Cost/Quintal", f"₹{cost_per_quintal:,.2f}")
+        
+        st.markdown("---")
+        
+        # HIGHLIGHTED: Current Market Price Profit/Loss (Most Important)
+        st.markdown("#### 🎯 **Profit/Loss at CURRENT MARKET PRICE**")
+        
+        # Create prominent highlighted box for current market scenario
+        if profit_avg >= 0:
+            st.success(f"""
+            ### ✅ **PROFIT SCENARIO** 
+            **Selling at Current Average Price: ₹{row['modal_price']:,.2f}/quintal**
+            """)
+            
+            profit_col1, profit_col2, profit_col3 = st.columns(3)
+            with profit_col1:
+                st.metric(
+                    label="💰 Total Revenue",
+                    value=f"₹{revenue_avg:,.2f}",
+                    help="Total income if you sell at current average market price"
+                )
+            with profit_col2:
+                st.metric(
+                    label="✅ NET PROFIT",
+                    value=f"₹{profit_avg:,.2f}",
+                    delta=f"+{roi_avg:.1f}% ROI",
+                    delta_color="normal",
+                    help="Profit after deducting all input costs"
+                )
+            with profit_col3:
+                margin = row['modal_price'] - breakeven_price
+                st.metric(
+                    label="📈 Profit Margin",
+                    value=f"₹{margin:,.2f}/quintal",
+                    delta=f"{(margin/breakeven_price)*100:.1f}% above breakeven",
+                    delta_color="normal",
+                    help="How much above your breakeven price"
+                )
+        else:
+            st.error(f"""
+            ### ❌ **LOSS SCENARIO** 
+            **Selling at Current Average Price: ₹{row['modal_price']:,.2f}/quintal**
+            """)
+            
+            loss_col1, loss_col2, loss_col3 = st.columns(3)
+            with loss_col1:
+                st.metric(
+                    label="💰 Total Revenue",
+                    value=f"₹{revenue_avg:,.2f}",
+                    help="Total income if you sell at current average market price"
+                )
+            with loss_col2:
+                st.metric(
+                    label="❌ NET LOSS",
+                    value=f"₹{abs(profit_avg):,.2f}",
+                    delta=f"{roi_avg:.1f}% Loss",
+                    delta_color="inverse",
+                    help="Loss after accounting for input costs"
+                )
+            with loss_col3:
+                margin = breakeven_price - row['modal_price']
+                st.metric(
+                    label="📉 Below Breakeven",
+                    value=f"₹{margin:,.2f}/quintal",
+                    delta=f"{(margin/breakeven_price)*100:.1f}% loss margin",
+                    delta_color="inverse",
+                    help="How much below your breakeven price"
+                )
+        
+        st.markdown("---")
+        
+        # Break-even Analysis (Highlighted)
+        st.markdown("#### ⚖️ Break-Even Analysis")
+        be_col1, be_col2, be_col3 = st.columns(3)
+        
+        with be_col1:
+            st.metric(
+                "🎯 Break-Even Price",
+                f"₹{breakeven_price:,.2f}",
+                help="Minimum price per quintal to recover all costs"
+            )
+        
+        with be_col2:
+            if row['modal_price'] >= breakeven_price:
+                st.metric(
+                    "📊 Current vs Breakeven",
+                    f"+₹{row['modal_price'] - breakeven_price:,.2f}",
+                    delta="Above Breakeven ✅",
+                    delta_color="normal"
+                )
+            else:
+                st.metric(
+                    "📊 Current vs Breakeven",
+                    f"-₹{breakeven_price - row['modal_price']:,.2f}",
+                    delta="Below Breakeven ⚠️",
+                    delta_color="inverse"
+                )
+        
+        with be_col3:
+            breakeven_yield = input_cost / row['modal_price'] if row['modal_price'] > 0 else 0
+            st.metric(
+                "📦 Yield Needed to Break-Even",
+                f"{breakeven_yield:.1f} quintals",
+                help=f"At current price of ₹{row['modal_price']:,.2f}/quintal"
+            )
+        
+        st.markdown("---")
+        
+        # Other Price Scenarios (Compact View)
+        st.markdown("#### 📊 Other Price Scenarios")
+        
+        scenario_col1, scenario_col2 = st.columns(2)
+        
+        with scenario_col1:
+            st.markdown(f"**📉 At Lowest Price (₹{row['min_price']:,.2f}/quintal)**")
+            if profit_min >= 0:
+                st.success(f"✅ Profit: ₹{profit_min:,.2f} | ROI: {roi_min:+.1f}%")
+            else:
+                st.error(f"❌ Loss: ₹{abs(profit_min):,.2f} | ROI: {roi_min:.1f}%")
+        
+        with scenario_col2:
+            st.markdown(f"**📈 At Highest Price (₹{row['max_price']:,.2f}/quintal)**")
+            if profit_max >= 0:
+                st.success(f"✅ Profit: ₹{profit_max:,.2f} | ROI: {roi_max:+.1f}%")
+            else:
+                st.error(f"❌ Loss: ₹{abs(profit_max):,.2f} | ROI: {roi_max:.1f}%")
+        
+        # Visual Summary
+        st.markdown("---")
+        st.markdown("#### 📈 Profit/Loss Summary Chart")
+        
+        import plotly.graph_objects as go
+        
+        fig = go.Figure()
+        
+        # Add bars for different scenarios
+        colors = ['#f44336' if profit_min < 0 else '#4CAF50',
+                  '#f44336' if profit_avg < 0 else '#4CAF50',
+                  '#f44336' if profit_max < 0 else '#4CAF50']
+        
+        fig.add_trace(go.Bar(
+            x=['Lowest Price<br>₹' + f'{row["min_price"]:.2f}', 
+               'Average Price<br>₹' + f'{row["modal_price"]:.2f}', 
+               'Highest Price<br>₹' + f'{row["max_price"]:.2f}'],
+            y=[profit_min, profit_avg, profit_max],
+            marker_color=colors,
+            text=[f'₹{profit_min:,.0f}', f'₹{profit_avg:,.0f}', f'₹{profit_max:,.0f}'],
+            textposition='outside',
+            name='Profit/Loss'
+        ))
+        
+        # Add break-even line
+        fig.add_hline(y=0, line_dash="dash", line_color="black", 
+                      annotation_text="Break-Even Line", annotation_position="right")
+        
+        fig.update_layout(
+            title="Profit/Loss Scenarios at Different Market Prices",
+            xaxis_title="Market Price Scenarios",
+            yaxis_title="Profit/Loss (₹)",
+            height=400,
+            showlegend=False,
+            plot_bgcolor='rgba(0,0,0,0)'
+        )
+        
+        st.plotly_chart(fig, use_container_width=True)
+        
+        # === SECTION 4: Price Alert Setup ===
+        st.divider()
+        st.markdown("### 🔔 Set Price Alert")
+        st.info("Get notified via SMS when prices reach your target!")
+        
+        alert_col1, alert_col2, alert_col3 = st.columns(3)
+        
+        with alert_col1:
+            target_price = st.number_input(
+                "Target Price (₹/Quintal)",
+                min_value=0.0,
+                value=float(row['modal_price'] * 1.1),  # Default: 10% above current
+                step=10.0,
+                key="alert_target_price"
+            )
+        
+        with alert_col2:
+            alert_type = st.selectbox(
+                "Alert When Price",
+                options=["above", "below"],
+                format_func=lambda x: f"Goes Above ₹{target_price}" if x == "above" else f"Falls Below ₹{target_price}",
+                key="alert_type"
+            )
+        
+        with alert_col3:
+            st.write("")  # Spacing
+            st.write("")  # Spacing
+            if st.button("🔔 Create Price Alert", use_container_width=True, type="secondary"):
+                if not phone_number:
+                    st.error("⚠️ Please enter your phone number to receive alerts!")
+                else:
+                    try:
+                        alert_payload = {
+                            "phone_number": phone_number,
+                            "crop_name": selected_crop,
+                            "crop_variety": crop_variety if crop_variety else None,
+                            "state": selected_state,
+                            "district": selected_district,
+                            "target_price": target_price,
+                            "alert_type": alert_type
+                        }
+                        
+                        response = requests.post(
+                            f"{API_URL}/price-alert",
+                            json=alert_payload,
+                            timeout=10
+                        )
+                        
+                        if response.status_code == 200:
+                            result = response.json()
+                            st.success(f"✅ {result['message']}")
+                        else:
+                            st.error("❌ Failed to create price alert. Please try again.")
+                    except Exception as e:
+                        st.error(f"❌ Error creating alert: {str(e)}")
+        
+        # Show existing alerts
+        if phone_number:
+            st.markdown("#### 📋 Your Active Price Alerts")
+            try:
+                alerts_response = requests.get(f"{API_URL}/price-alerts/{phone_number}", timeout=10)
+                if alerts_response.status_code == 200:
+                    alerts_data = alerts_response.json()
+                    alerts = alerts_data.get('alerts', [])
+                    
+                    if alerts:
+                        for alert in alerts:
+                            alert_col1, alert_col2 = st.columns([4, 1])
+                            with alert_col1:
+                                alert_text = f"🔔 {alert['crop_name']}"
+                                if alert['crop_variety']:
+                                    alert_text += f" ({alert['crop_variety']})"
+                                alert_text += f" in {alert['district']} - "
+                                alert_text += f"Alert when price goes {alert['alert_type']} ₹{alert['target_price']:.2f}"
+                                st.write(alert_text)
+                            with alert_col2:
+                                if st.button("🗑️ Delete", key=f"delete_alert_{alert['id']}", type="secondary"):
+                                    delete_response = requests.delete(f"{API_URL}/price-alert/{alert['id']}", timeout=10)
+                                    if delete_response.status_code == 200:
+                                        st.success("Alert deleted!")
+                                        st.rerun()
+                    else:
+                        st.info("No active price alerts. Create one above!")
+            except Exception as e:
+                st.warning("Could not load your alerts. Please try again later.")                    

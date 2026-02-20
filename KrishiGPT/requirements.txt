@@ -44,4 +44,5 @@ requests
 apscheduler
 twilio
 pandas
+plotly
 Pillow

@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from typing import List, Optional, TypedDict, Annotated
+from typing import List, Optional, TypedDict, Annotated, Dict
 import uuid, sqlite3, shutil, os
 import tempfile
 import json
@@ -289,6 +289,41 @@ def create_db_and_tables():
     );
     """)
     print("Table 'feedback' created or already exists.")
+    
+    # Create price alerts table
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS price_alerts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        phone_number TEXT NOT NULL,
+        crop_name TEXT NOT NULL,
+        crop_variety TEXT,
+        state TEXT NOT NULL,
+        district TEXT NOT NULL,
+        target_price REAL NOT NULL,
+        alert_type TEXT DEFAULT 'above',
+        is_active INTEGER DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+    print("Table 'price_alerts' created or already exists.")
+    
+    # Create price history table for tracking
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS price_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        crop_name TEXT NOT NULL,
+        crop_variety TEXT,
+        state TEXT NOT NULL,
+        district TEXT NOT NULL,
+        market TEXT,
+        min_price REAL,
+        max_price REAL,
+        modal_price REAL,
+        recorded_date DATE NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+    print("Table 'price_history' created or already exists.")
 
     setup_conn.commit()
     setup_conn.close()
@@ -351,14 +386,32 @@ class MandiPrice(BaseModel):
     min_price: float
     max_price: float
     modal_price: float
+    source: str = "AI Web Search"
+    arrival_date: str = ""
+    search_sources: List[str] = []  # URLs of sources used by AI
 
 class MandiPriceResponse(BaseModel):
     data: List[MandiPrice]
     message: str
+    source_url: Optional[str] = None
+    sources: List[Dict[str, str]] = []  # List of source titles and URLs
 
 class NotificationRequest(BaseModel):
     activity_name: str
-    notify_date: str # Expecting "YYYY-MM-DD" format
+    notify_date: str
+
+class PriceAlertRequest(BaseModel):
+    phone_number: str
+    crop_name: str
+    crop_variety: Optional[str] = None
+    state: str
+    district: str
+    target_price: float
+    alert_type: str = "above"  # 'above' or 'below'
+
+class PriceAlertResponse(BaseModel):
+    message: str
+    alert_id: int # Expecting "YYYY-MM-DD" format
     
 class Message(BaseModel):
     role: str
@@ -448,7 +501,7 @@ def convert_messages(messages: List[Message]) -> List[BaseMessage]:
 def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: Optional[str] = None):
     """
     Uses Groq LLM + Tavily web search to find current mandi prices.
-    Returns a single record with lowest (min), average (modal), and highest (max) price.
+    Returns prices along with source URLs for transparency.
     """
     groq_api_key = os.getenv("GROQ_API_KEY")
     tavily_api_key = os.getenv("TAVILY_API_KEY")
@@ -457,7 +510,7 @@ def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: 
     if not tavily_api_key:
         raise HTTPException(status_code=500, detail="TAVILY_API_KEY is not configured.")
 
-    os.environ["TAVILY_API_KEY"] = tavily_api_key  # needed for TavilySearchAPIWrapper
+    os.environ["TAVILY_API_KEY"] = tavily_api_key
     today = arrival_date.strftime("%d %B %Y")
     location = f"{market}, {district}" if market else district
 
@@ -469,14 +522,19 @@ def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: 
         SystemMessage(content=(
             f"You are a helpful assistant that finds current mandi/wholesale market crop prices in India.\n"
             f"Today's date is {today}.\n"
-            "Use the search tool to find the latest mandi prices for the given crop and location.\n"
+            "Use the search tool to find the LATEST and MOST RECENT mandi prices for the given crop and location.\n"
+            "Search for prices from TODAY or the most recent available data (within last 7 days).\n"
             "After searching, respond ONLY with a valid JSON object — no extra text — in this exact format:\n"
             '{"min_price": <lowest price as number>, "max_price": <highest price as number>, '
             '"modal_price": <average/modal price as number>, "market": "<market or source name>"}\n'
             "Prices must be in INR per Quintal (100 kg). Use your best estimate if exact data is unavailable."
         )),
-        HumanMessage(content=f"Find current mandi prices for {commodity} in {location}, India. Date: {today}")
+        HumanMessage(content=f"Find the LATEST and MOST RECENT mandi prices for {commodity} in {location}, India. Search for prices as of {today} or the most recent available data.")
     ]
+
+    # Track sources from search results
+    search_sources = []
+    source_details = []
 
     try:
         response = llm_with_tools.invoke(messages)
@@ -485,6 +543,20 @@ def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: 
         if response.tool_calls:
             for tool_call in response.tool_calls:
                 tool_result = search_tool.invoke(tool_call["args"])
+                
+                # Extract source URLs from Tavily results
+                if isinstance(tool_result, list):
+                    for result in tool_result:
+                        if isinstance(result, dict):
+                            url = result.get('url', '')
+                            title = result.get('title', result.get('content', '')[:50] + '...')
+                            if url:
+                                search_sources.append(url)
+                                source_details.append({
+                                    'title': title,
+                                    'url': url
+                                })
+                
                 messages.append({
                     "role": "tool",
                     "content": str(tool_result),
@@ -507,11 +579,16 @@ def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: 
             commodity=commodity,
             min_price=float(price_data.get("min_price", 0)),
             max_price=float(price_data.get("max_price", 0)),
-            modal_price=float(price_data.get("modal_price", 0))
+            modal_price=float(price_data.get("modal_price", 0)),
+            source="AI Web Search (Groq + Tavily)",
+            arrival_date=today,
+            search_sources=search_sources[:5]  # Limit to first 5 sources
         )
+        
         return MandiPriceResponse(
             data=[result],
-            message=f"AI-searched prices for {commodity} in {location} as of {today}. Lowest: ₹{result.min_price}, Avg: ₹{result.modal_price}, Highest: ₹{result.max_price} per Quintal."
+            message=f"AI-searched prices for {commodity} in {location} as of {today}. Lowest: ₹{result.min_price}, Avg: ₹{result.modal_price}, Highest: ₹{result.max_price} per Quintal.",
+            sources=source_details[:5]  # Return source details
         )
 
     except HTTPException:
@@ -520,6 +597,145 @@ def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: 
         logger.error(f"Error in LLM mandi prices: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error fetching prices via AI search: {str(e)}")
 
+
+@app.post("/price-alert")
+def create_price_alert(request: PriceAlertRequest):
+    """Create a new price alert for a farmer."""
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO price_alerts 
+            (phone_number, crop_name, crop_variety, state, district, target_price, alert_type)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (
+            request.phone_number,
+            request.crop_name,
+            request.crop_variety,
+            request.state,
+            request.district,
+            request.target_price,
+            request.alert_type
+        ))
+        conn.commit()
+        alert_id = cursor.lastrowid
+        
+        return PriceAlertResponse(
+            message=f"Price alert created! You'll be notified when {request.crop_name} reaches ₹{request.target_price}/quintal.",
+            alert_id=alert_id
+        )
+    except Exception as e:
+        logger.error(f"Error creating price alert: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/price-alerts/{phone_number}")
+def get_price_alerts(phone_number: str):
+    """Get all active price alerts for a phone number."""
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, crop_name, crop_variety, state, district, target_price, alert_type, created_at
+            FROM price_alerts
+            WHERE phone_number = ? AND is_active = 1
+            ORDER BY created_at DESC
+        """, (phone_number,))
+        
+        alerts = []
+        for row in cursor.fetchall():
+            alerts.append({
+                "id": row[0],
+                "crop_name": row[1],
+                "crop_variety": row[2],
+                "state": row[3],
+                "district": row[4],
+                "target_price": row[5],
+                "alert_type": row[6],
+                "created_at": row[7]
+            })
+        
+        return {"alerts": alerts}
+    except Exception as e:
+        logger.error(f"Error fetching price alerts: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/price-alert/{alert_id}")
+def delete_price_alert(alert_id: int):
+    """Deactivate a price alert."""
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE price_alerts SET is_active = 0 WHERE id = ?", (alert_id,))
+        conn.commit()
+        return {"message": "Price alert deleted successfully"}
+    except Exception as e:
+        logger.error(f"Error deleting price alert: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/save-price-history")
+def save_price_history(data: dict):
+    """Save historical price data."""
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO price_history 
+            (crop_name, crop_variety, state, district, market, min_price, max_price, modal_price, recorded_date)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            data.get('crop_name'),
+            data.get('crop_variety'),
+            data.get('state'),
+            data.get('district'),
+            data.get('market'),
+            data.get('min_price'),
+            data.get('max_price'),
+            data.get('modal_price'),
+            data.get('recorded_date')
+        ))
+        conn.commit()
+        return {"message": "Price history saved successfully"}
+    except Exception as e:
+        logger.error(f"Error saving price history: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/price-history/{crop_name}")
+def get_price_history(crop_name: str, district: str, days: int = 365):
+    """Get historical price data for a crop."""
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT recorded_date, min_price, max_price, modal_price, market
+            FROM price_history
+            WHERE crop_name = ? AND district = ?
+            AND recorded_date >= date('now', '-' || ? || ' days')
+            ORDER BY recorded_date DESC
+        """, (crop_name, district, days))
+        
+        history = []
+        for row in cursor.fetchall():
+            history.append({
+                "date": row[0],
+                "min_price": row[1],
+                "max_price": row[2],
+                "modal_price": row[3],
+                "market": row[4]
+            })
+        
+        # Calculate yearly statistics
+        if history:
+            min_prices = [h['min_price'] for h in history if h['min_price']]
+            max_prices = [h['max_price'] for h in history if h['max_price']]
+            modal_prices = [h['modal_price'] for h in history if h['modal_price']]
+            
+            stats = {
+                "year_low": min(min_prices) if min_prices else 0,
+                "year_high": max(max_prices) if max_prices else 0,
+                "year_avg": sum(modal_prices) / len(modal_prices) if modal_prices else 0
+            }
+        else:
+            stats = {"year_low": 0, "year_high": 0, "year_avg": 0}
+        
+        return {"history": history, "statistics": stats}
+    except Exception as e:
+        logger.error(f"Error fetching price history: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/schedule-notification")
 def schedule_notification(request: NotificationRequest):
