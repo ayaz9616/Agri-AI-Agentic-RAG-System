@@ -10,6 +10,10 @@ import Crops from './pages/Crops';
 import Profile from './pages/Profile';
 import Layout from './components/Layout';
 import Navbar from './components/Navbar';
+import Hero from './components/Hero';
+import PlatformModules from './components/PlatformModules';
+import LandingPage from './pages/LandingPage';
+import Footer from './components/Footer';
 
 const queryClient = new QueryClient();
 
@@ -24,6 +28,7 @@ function App() {
       <Router>
         <Navbar/>
         <Routes>
+          <Route path="/hero" element={<LandingPage/>} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           
@@ -38,6 +43,7 @@ function App() {
             <Route path="profile" element={<Profile />} />
           </Route>
         </Routes>
+        <Footer />
       </Router>
       <Toaster position="top-right" />
     </QueryClientProvider>
