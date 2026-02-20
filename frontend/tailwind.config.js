@@ -5,6 +5,9 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['GT America', 'system-ui', 'sans-serif'],
+      },
       colors: {
         primary: '#22c55e',
         secondary: '#16a34a',
