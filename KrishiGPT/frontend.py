@@ -16,6 +16,10 @@ from gtts import gTTS
 import numpy as np  # <<< ADDED IMPORT
 from config import KERALA_DISTRICTS , KERALA_DISTRICT_COORDS
 from dotenv import load_dotenv
+# OCR imports for soil health card extraction
+from PIL import Image
+import pytesseract
+import re
 # <<< ADDED IMPORT
 
 # -------------------- Page Configuration (MUST BE FIRST) --------------------
@@ -26,6 +30,12 @@ load_dotenv()
 API_URL = "http://localhost:8000"
 MODEL_PATH = "models/"
 OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY", "")
+
+# Tesseract OCR Configuration (Windows specific)
+# If tesseract is not in PATH, specify the full path
+TESSERACT_PATH = os.getenv("TESSERACT_PATH", r"C:\Program Files\Tesseract-OCR\tesseract.exe")
+if os.path.exists(TESSERACT_PATH):
+    pytesseract.pytesseract.tesseract_cmd = TESSERACT_PATH
 
 # Audio cache directory for faster TTS
 AUDIO_CACHE_DIR = "audio_cache"
@@ -64,6 +74,136 @@ def schedule_notification(activity: str, date_str: str):
         st.error(f"Failed to schedule notification: {e}")
 
 
+def extract_soil_data_from_image(image: Image.Image) -> Dict:
+    """Extract soil parameters from soil health card image using OCR and calculate N:P:K ratios."""
+    try:
+        # Convert image to grayscale for better OCR
+        image = image.convert('L')
+        
+        # Extract text from image
+        text = pytesseract.image_to_string(image)
+        
+        # Debug: Show extracted text in expander
+        with st.expander("🔍 View OCR Extracted Text (for debugging)", expanded=False):
+            st.text(text)
+        
+        # Initialize default values
+        nitrogen_kg = None
+        phosphorus_kg = None
+        potassium_kg = None
+        ph_value = None
+        
+        # Make text lowercase for case-insensitive matching
+        text_lower = text.lower()
+        
+        # Improved patterns to extract nutrients with more specificity
+        # pH pattern - matches formats like "1 pH 7.70"
+        ph_patterns = [
+            r'1\s+ph\s+([0-9]+\.[0-9]+)',
+            r'(?:^|\n).*?ph\s+([0-9]+\.[0-9]+)',
+            r'ph[:\s]+([0-9]+\.[0-9]+)',
+        ]
+        
+        # Nitrogen pattern - matches "4 Available Nitrogen (N) 200.63 kg/ha" format
+        nitrogen_patterns = [
+            r'4\s+available\s+nitrogen\s+\(\s*n\s*\)\s+([0-9]+\.[0-9]+)\s+kg',
+            r'available\s+nitrogen\s+\(\s*n\s*\)\s+([0-9]+\.[0-9]+)\s+kg',
+            r'nitrogen.*?([0-9]{3}\.[0-9]{2})\s+kg',  # Matches 200.63 format specifically
+        ]
+        
+        # Phosphorus pattern - matches "5 Available Phosphorus (P) 4.19 kg/ha"
+        phosphorus_patterns = [
+            r'5\s+available\s+phosphorus\s+\(\s*p\s*\)\s+([0-9]+\.[0-9]+)\s+kg',
+            r'available\s+phosphorus\s+\(\s*p\s*\)\s+([0-9]+\.[0-9]+)\s+kg',
+            r'phosphorus.*?([0-9]+\.[0-9]{2})\s+kg',
+        ]
+        
+        # Potassium pattern - matches "6 Available Potassium (K) 122.85 kg/ha"
+        potassium_patterns = [
+            r'6\s+available\s+potassium\s+\(\s*k\s*\)\s+([0-9]+\.[0-9]+)\s+kg',
+            r'available\s+potassium\s+\(\s*k\s*\)\s+([0-9]+\.[0-9]+)\s+kg',
+            r'potassium.*?([0-9]{2,3}\.[0-9]{2})\s+kg',
+            r'6.*?potassium.*?([0-9]{3}\.[0-9]{2})',  # More flexible for 122.85
+            r'potassium\s+\(\s*k\s*\).*?([0-9]{2,3}\.[0-9]{2})',
+        ]
+        
+        # Extract pH
+        for pattern in ph_patterns:
+            match = re.search(pattern, text_lower, re.IGNORECASE | re.MULTILINE)
+            if match:
+                try:
+                    ph_value = float(match.group(1))
+                    break
+                except (ValueError, IndexError):
+                    continue
+        
+        # Extract Nitrogen (kg/ha)
+        for pattern in nitrogen_patterns:
+            match = re.search(pattern, text_lower, re.IGNORECASE | re.MULTILINE)
+            if match:
+                try:
+                    nitrogen_kg = float(match.group(1))
+                    break
+                except (ValueError, IndexError):
+                    continue
+        
+        # Extract Phosphorus (kg/ha)
+        for pattern in phosphorus_patterns:
+            match = re.search(pattern, text_lower, re.IGNORECASE | re.MULTILINE)
+            if match:
+                try:
+                    phosphorus_kg = float(match.group(1))
+                    break
+                except (ValueError, IndexError):
+                    continue
+        
+        # Extract Potassium (kg/ha)
+        for pattern in potassium_patterns:
+            match = re.search(pattern, text_lower, re.IGNORECASE | re.MULTILINE)
+            if match:
+                try:
+                    potassium_kg = float(match.group(1))
+                    break
+                except (ValueError, IndexError):
+                    continue
+        
+        # Calculate N:P:K ratios
+        nitrogen_ratio = None
+        phosphorus_ratio = None
+        potassium_ratio = None
+        
+        if nitrogen_kg is not None and phosphorus_kg is not None and potassium_kg is not None:
+            # Calculate total
+            total = nitrogen_kg + phosphorus_kg + potassium_kg
+            
+            # Calculate percentage ratios
+            nitrogen_ratio = round((nitrogen_kg / total) * 100, 2)
+            phosphorus_ratio = round((phosphorus_kg / total) * 100, 2)
+            potassium_ratio = round((potassium_kg / total) * 100, 2)
+        
+        return {
+            'nitrogen': nitrogen_ratio,
+            'phosphorus': phosphorus_ratio,
+            'potassium': potassium_ratio,
+            'ph': ph_value,
+            'raw_values': {
+                'nitrogen_kg': nitrogen_kg,
+                'phosphorus_kg': phosphorus_kg,
+                'potassium_kg': potassium_kg
+            }
+        }
+        
+    except Exception as e:
+        st.error(f"Error extracting data from image: {e}")
+        return {
+            'nitrogen': None,
+            'phosphorus': None,
+            'potassium': None,
+            'ph': None,
+            'raw_values': {'nitrogen_kg': None, 'phosphorus_kg': None, 'potassium_kg': None}
+        }
+
+
 def fetch_mandi_prices(selected_date, district, crop, market=None) -> List[Dict]:
     """Fetches mandi price data from our backend API."""
     params = {
@@ -77,7 +217,7 @@ def fetch_mandi_prices(selected_date, district, crop, market=None) -> List[Dict]
     # <<< CHANGE END >>>
 
     try:
-        response = requests.get(f"{API_URL}/mandi-prices", params=params, timeout=20)
+        response = requests.get(f"{API_URL}/mandi-prices", params=params, timeout=90)
         response.raise_for_status()
         result = response.json()
         st.info(result['message'])
@@ -445,6 +585,14 @@ if 'uploaded_files_data' not in st.session_state:
 
 if 'pending_file_context' not in st.session_state:
     st.session_state.pending_file_context = ""
+
+# Crop prediction session state
+if 'crop_predicted' not in st.session_state:
+    st.session_state.crop_predicted = False
+if 'predicted_crop_name' not in st.session_state:
+    st.session_state.predicted_crop_name = None
+if 'predicted_crop_conditions' not in st.session_state:
+    st.session_state.predicted_crop_conditions = {}
 
 # -------------------- Sidebar Controls --------------------
 with st.sidebar:
@@ -934,12 +1082,74 @@ with tab2:
 # -------------------- Dashboard Tab --------------------
 with tab3:
     st.header("🌱 Find the Best Crop for Your Land")
-    st.info("Enter your soil and environmental conditions below to get a crop recommendation.")
+    st.info("Enter your soil and environmental conditions. The model expects N:P:K ratio values (0-100%).")
 
     # Load the preprocessor and model
     preprocessor, model = load_crop_model()
 
     if preprocessor and model:
+        # Initialize session state for OCR extracted values
+        if 'ocr_nitrogen' not in st.session_state:
+            st.session_state.ocr_nitrogen = 40.0  # Default ratio value
+        if 'ocr_phosphorus' not in st.session_state:
+            st.session_state.ocr_phosphorus = 20.0  # Default ratio value
+        if 'ocr_potassium' not in st.session_state:
+            st.session_state.ocr_potassium = 40.0  # Default ratio value
+        if 'ocr_ph' not in st.session_state:
+            st.session_state.ocr_ph = 6.5
+        
+        # Soil Health Card Upload Section
+        st.subheader("📄 Option 1: Upload Soil Health Card")
+        with st.expander("Upload your soil health card image to auto-fill soil parameters", expanded=False):
+            uploaded_soil_card = st.file_uploader(
+                "Choose a soil health card image",
+                type=["jpg", "jpeg", "png"],
+                help="Upload an image of your soil health card. The system will extract N, P, K values and calculate ratios.",
+                key="soil_health_card_uploader"
+            )
+            
+            if uploaded_soil_card:
+                col_img, col_extract = st.columns([1, 1])
+                
+                with col_img:
+                    image = Image.open(uploaded_soil_card)
+                    st.image(image, caption="Uploaded Soil Health Card", use_column_width=True)
+                
+                with col_extract:
+                    if st.button("🔍 Extract Data from Card", type="primary", use_container_width=True):
+                        with st.spinner("Extracting soil parameters..."):
+                            extracted_data = extract_soil_data_from_image(image)
+                            
+                            # Update session state with extracted N:P:K ratios
+                            if extracted_data['nitrogen'] is not None:
+                                st.session_state.ocr_nitrogen = extracted_data['nitrogen']
+                                st.success(f"✓ Nitrogen Ratio: {extracted_data['nitrogen']}% (from {extracted_data['raw_values']['nitrogen_kg']} kg/ha)")
+                            else:
+                                st.warning("⚠ Nitrogen value not detected")
+                            
+                            if extracted_data['phosphorus'] is not None:
+                                st.session_state.ocr_phosphorus = extracted_data['phosphorus']
+                                st.success(f"✓ Phosphorus Ratio: {extracted_data['phosphorus']}% (from {extracted_data['raw_values']['phosphorus_kg']} kg/ha)")
+                            else:
+                                st.warning("⚠ Phosphorus value not detected")
+                            
+                            if extracted_data['potassium'] is not None:
+                                st.session_state.ocr_potassium = extracted_data['potassium']
+                                st.success(f"✓ Potassium Ratio: {extracted_data['potassium']}% (from {extracted_data['raw_values']['potassium_kg']} kg/ha)")
+                            else:
+                                st.warning("⚠ Potassium value not detected")
+                            
+                            if extracted_data['ph'] is not None:
+                                st.session_state.ocr_ph = min(14.0, max(0.0, float(extracted_data['ph'])))
+                                st.success(f"✓ pH: {st.session_state.ocr_ph}")
+                            else:
+                                st.warning("⚠ pH value not detected")
+                            
+                            st.info("💡 N:P:K ratios calculated and auto-filled below. The model expects ratio values (0-100%).")
+        
+        st.markdown("---")
+        st.subheader("📝 Option 2: Enter Soil Parameters Manually")
+        
         if st.button("Fetch Live Weather Data for Selected District", use_container_width=True):
             if not OPENWEATHER_API_KEY:
                 st.error("OpenWeather API key not configured. Please add OPENWEATHER_API_KEY to your .env file.")
@@ -957,10 +1167,10 @@ with tab3:
         col1, col2 = st.columns(2)
 
         with col1:
-            n_val = st.number_input("Nitrogen (N) Ratio in Soil", min_value=0, max_value=150, value=90, help="e.g., 90 kg/ha")
-            p_val = st.number_input("Phosphorous (P) Ratio in Soil", min_value=0, max_value=150, value=45, help="e.g., 45 kg/ha")
-            k_val = st.number_input("Potassium (K) Ratio in Soil", min_value=0, max_value=210, value=45, help="e.g., 45 kg/ha")
-            ph_val = st.number_input("Soil pH Value", min_value=0.0, max_value=14.0, value=6.5, step=0.1, help="Scale from 0-14")
+            n_val = st.number_input("Nitrogen (N) Ratio", min_value=0.0, max_value=100.0, value=float(st.session_state.ocr_nitrogen), step=0.1, help="Ratio of Nitrogen content in soil (0-100%)")
+            p_val = st.number_input("Phosphorus (P) Ratio", min_value=0.0, max_value=100.0, value=float(st.session_state.ocr_phosphorus), step=0.1, help="Ratio of Phosphorus content in soil (0-100%)")
+            k_val = st.number_input("Potassium (K) Ratio", min_value=0.0, max_value=100.0, value=float(st.session_state.ocr_potassium), step=0.1, help="Ratio of Potassium content in soil (0-100%)")
+            ph_val = st.number_input("Soil pH Value", min_value=0.0, max_value=14.0, value=st.session_state.ocr_ph, step=0.1, help="Scale from 0-14")
 
         with col2:
             temp_val = st.slider("Temperature (°C)", min_value=0.0, max_value=50.0, value=float(st.session_state.temp_val), step=0.1)
@@ -993,15 +1203,70 @@ with tab3:
                 predicted_crop = prediction[0]
                 st.success(f"### The recommended crop for these conditions is: **{predicted_crop.title()}**")
 
-                # Add a button to ask the chatbot about this crop
-                if st.button(f"💬 Ask about growing {predicted_crop.title()}"):
-                    question = f"The model recommended I grow '{predicted_crop}'. Can you give me a guide on how to cultivate it in Kerala?"
-                    st.session_state.pending_input = question
-                    st.info("Go to the 'Ask Expert' tab to see the question.")
-                    st.rerun()
+                # Store prediction details in session state
+                st.session_state.crop_predicted = True
+                st.session_state.predicted_crop_name = predicted_crop
+                st.session_state.predicted_crop_conditions = {
+                    'nitrogen': n_val,
+                    'phosphorus': p_val,
+                    'potassium': k_val,
+                    'temperature': temp_val,
+                    'humidity': humidity_val,
+                    'ph': ph_val,
+                    'rainfall': rainfall_val,
+                    'district': selected_district
+                }
 
             except Exception as e:
                 st.error(f"An error occurred during prediction: {e}")
+        
+        # Show suggested questions if crop was just predicted
+        if st.session_state.get('crop_predicted', False):
+            st.markdown("---")
+            st.markdown("### 💡 Learn More About Your Recommended Crop")
+            st.info("🌾 Click on any question below to get expert guidance in the chat:")
+            
+            crop_name = st.session_state.get('predicted_crop_name', 'crop').title()
+            district = st.session_state.get('predicted_crop_conditions', {}).get('district', 'your district')
+            ph_val_stored = st.session_state.get('predicted_crop_conditions', {}).get('ph', 7.0)
+            temp_val_stored = st.session_state.get('predicted_crop_conditions', {}).get('temperature', 25.0)
+            rainfall_val_stored = st.session_state.get('predicted_crop_conditions', {}).get('rainfall', 200.0)
+            
+            # Generate context-aware suggestions based on soil and temperature
+            suggestions = [
+                f"How do I cultivate {crop_name} in {district}, Kerala?",
+                f"What are the best fertilizers and nutrients for {crop_name}?",
+                f"What is the ideal irrigation schedule for {crop_name}?",
+                f"What pests and diseases should I watch out for when growing {crop_name}?",
+                f"My soil pH is {ph_val_stored:.1f}. Is this suitable for {crop_name}?",
+                f"What are the market prices and profitability of {crop_name}?",
+                f"How long does it take to harvest {crop_name}?",
+                f"What are the weather and climate requirements for {crop_name}?"
+            ]
+            
+            # Create two columns for better layout
+            col1, col2 = st.columns(2)
+            
+            for idx, suggestion in enumerate(suggestions):
+                with col1 if idx % 2 == 0 else col2:
+                    if st.button(
+                        f"❓ {suggestion}",
+                        key=f"crop_suggestion_{idx}",
+                        use_container_width=True,
+                        type="secondary"
+                    ):
+                        # Set the question to be used in chat
+                        st.session_state.pending_input = suggestion
+                        st.session_state.crop_predicted = False  # Clear the flag
+                        st.session_state.switch_to_chat = True
+                        st.rerun()
+            
+            st.markdown("---")
+            
+            # Add button to dismiss suggestions
+            if st.button("✅ Done, Hide Questions", use_container_width=True):
+                st.session_state.crop_predicted = False
+                st.rerun()
     else:
         st.warning("Crop recommendation model is currently unavailable. Please check the server logs.")
 
@@ -1650,8 +1915,8 @@ with tab4:
 
 
 with tab5:
-    st.header("📈 Real-Time Mandi Price Lookup")
-    st.info("Select your district, crop, and date to get the latest market prices from Agmarknet.")
+    st.header("📈 Mandi Price Lookup — AI Powered")
+    st.info("Select your district, crop, and date. The AI will search the web for the latest mandi prices and return Lowest / Average / Highest price per Quintal.")
 
     kerala_crops = [
         "Paddy", "Coconut", "Pepper", "Banana", "Rubber", "Cashew", "Tapioca",
@@ -1682,7 +1947,7 @@ with tab5:
         if not selected_crop:
             st.warning("Please select a crop.")
         else:
-            with st.spinner(f"Fetching prices for {selected_crop}..."):
+            with st.spinner(f"🤖 Searching web for {selected_crop} prices via AI..."):
                 # <<< CHANGE START: Pass the market to the function >>>
                 price_data = fetch_mandi_prices(selected_date,
                                                 selected_district,
@@ -1699,31 +1964,12 @@ with tab5:
     if 'mandi_data' in st.session_state and not st.session_state.mandi_data.empty:
         df = st.session_state.mandi_data
         st.divider()
-        st.subheader(f"Prices for '{selected_crop}' in {selected_district} on {selected_date.strftime('%d %B, %Y')}")
+        row = df.iloc[0]
+        st.subheader(f"🌾 Prices for '{selected_crop}' — {row['market']}")
+        st.caption(f"Date: {selected_date.strftime('%d %B, %Y')} | Source: AI Web Search (Groq + Tavily)")
 
-        # --- Display Key Metrics ---
-        avg_modal_price = df['modal_price'].mean()
-        max_price = df['max_price'].max()
-        market_with_max_price = df.loc[df['max_price'].idxmax()]['market']
-
-        metric_col1, metric_col2 = st.columns(2)
-        metric_col1.metric(
-            label="Average Modal Price (per Quintal)",
-            value=f"₹ {avg_modal_price:,.2f}"
-        )
-        metric_col2.metric(
-            label="Highest Price Found",
-            value=f"₹ {max_price:,.2f}",
-            help=f"In {market_with_max_price} market"
-        )
-
-        # --- Display Data Table ---
-        st.dataframe(
-            df[['market', 'min_price', 'max_price', 'modal_price']],
-            use_container_width=True
-        )
-
-        # --- Display Bar Chart ---
-        st.subheader("Price Comparison Across Markets")
-        chart_data = df.set_index('market')[['min_price', 'max_price', 'modal_price']]
-        st.bar_chart(chart_data)                    
+        # --- 3 Key Metrics ---
+        c1, c2, c3 = st.columns(3)
+        c1.metric("📉 Lowest Price", f"₹ {row['min_price']:,.2f}", help="Min price per Quintal")
+        c2.metric("📊 Average Price", f"₹ {row['modal_price']:,.2f}", help="Modal/Avg price per Quintal")
+        c3.metric("📈 Highest Price", f"₹ {row['max_price']:,.2f}", help="Max price per Quintal")                    
