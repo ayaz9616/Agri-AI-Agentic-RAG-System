@@ -9,6 +9,7 @@ import Chat from './pages/Chat';
 import Crops from './pages/Crops';
 import Profile from './pages/Profile';
 import Layout from './components/Layout';
+import Navbar from './components/Navbar';
 
 const queryClient = new QueryClient();
 
@@ -21,6 +22,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <Router>
+        <Navbar/>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
