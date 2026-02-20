@@ -30,6 +30,9 @@ except Exception:
         LC_PineconeVectorStore = None
 # Note: Avoid importing langchain.chains utilities to keep compatibility across versions.
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_groq import ChatGroq
+from langchain_community.tools.tavily_search import TavilySearchResults
+import re
 from apscheduler.schedulers.background import BackgroundScheduler
 from contextlib import asynccontextmanager
 from advisory_engine import run_advisory_check # Import your main function
@@ -444,90 +447,78 @@ def convert_messages(messages: List[Message]) -> List[BaseMessage]:
 @app.get("/mandi-prices", response_model=MandiPriceResponse)
 def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: Optional[str] = None):
     """
-    Fetches crop prices for a given district, commodity, and optional market from data.gov.in.
+    Uses Groq LLM + Tavily web search to find current mandi prices.
+    Returns a single record with lowest (min), average (modal), and highest (max) price.
     """
-    api_key = os.getenv("DATA_GOV_API_KEY")
-    if not api_key:
-        raise HTTPException(status_code=500, detail="DATA_GOV_API_KEY is not configured on the server.")
+    groq_api_key = os.getenv("GROQ_API_KEY")
+    tavily_api_key = os.getenv("TAVILY_API_KEY")
+    if not groq_api_key:
+        raise HTTPException(status_code=500, detail="GROQ_API_KEY is not configured.")
+    if not tavily_api_key:
+        raise HTTPException(status_code=500, detail="TAVILY_API_KEY is not configured.")
 
-    formatted_date = arrival_date.strftime("%d-%b-%Y")
-    api_url = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
+    os.environ["TAVILY_API_KEY"] = tavily_api_key  # needed for TavilySearchAPIWrapper
+    today = arrival_date.strftime("%d %B %Y")
+    location = f"{market}, {district}" if market else district
 
-    # Build params more flexibly - don't hardcode variety and grade
-    params = {
-        "api-key": api_key,
-        "format": "json",
-        "offset": "0",
-        "limit": "100",
-        "filters[state.keyword]": "Kerala",
-        "filters[district]": district,
-        "filters[commodity]": commodity
-    }
-    
-    if market:
-        params["filters[market]"] = market.title()
-    
-    logger.info(f"Requesting Mandi data with params: {params}")
+    search_tool = TavilySearchResults(max_results=5, tavily_api_key=tavily_api_key)
+    llm = ChatGroq(api_key=groq_api_key, model="llama-3.3-70b-versatile", temperature=0)
+    llm_with_tools = llm.bind_tools([search_tool])
+
+    messages = [
+        SystemMessage(content=(
+            f"You are a helpful assistant that finds current mandi/wholesale market crop prices in India.\n"
+            f"Today's date is {today}.\n"
+            "Use the search tool to find the latest mandi prices for the given crop and location.\n"
+            "After searching, respond ONLY with a valid JSON object — no extra text — in this exact format:\n"
+            '{"min_price": <lowest price as number>, "max_price": <highest price as number>, '
+            '"modal_price": <average/modal price as number>, "market": "<market or source name>"}\n'
+            "Prices must be in INR per Quintal (100 kg). Use your best estimate if exact data is unavailable."
+        )),
+        HumanMessage(content=f"Find current mandi prices for {commodity} in {location}, India. Date: {today}")
+    ]
 
     try:
-        response = requests.get(api_url, params=params, timeout=20)
-        response.raise_for_status()
-        api_data = response.json()
+        response = llm_with_tools.invoke(messages)
+        messages.append(response)
 
-        records = api_data.get("records", [])
-        if not records:
-            # Return helpful message instead of error
-            return MandiPriceResponse(
-                data=[], 
-                message=f"No price data found for {commodity} in {district} on {formatted_date}. Try a different date or check if the market operates on this day."
-            )
+        if response.tool_calls:
+            for tool_call in response.tool_calls:
+                tool_result = search_tool.invoke(tool_call["args"])
+                messages.append({
+                    "role": "tool",
+                    "content": str(tool_result),
+                    "tool_call_id": tool_call["id"]
+                })
+            final_response = llm.invoke(messages)
+        else:
+            final_response = response
 
-        price_data = []
-        for record in records:
-            try:
-                price_data.append(MandiPrice(
-                    market=record.get("market", "N/A").strip(),
-                    commodity=record.get("commodity", "N/A").strip(),
-                    min_price=float(record.get("min_price", 0.0)),
-                    max_price=float(record.get("max_price", 0.0)),
-                    modal_price=float(record.get("modal_price", 0.0))
-                ))
-            except (ValueError, TypeError) as e:
-                logger.warning(f"Skipping record with invalid price data: {record}, error: {e}")
-                continue
-        
-        if not price_data:
-            return MandiPriceResponse(
-                data=[], 
-                message="Data was found but prices could not be parsed. The API may have returned unexpected data format."
-            )
-        
+        content = final_response.content.strip()
+        logger.info(f"LLM mandi response: {content}")
+
+        json_match = re.search(r'\{[^{}]+\}', content, re.DOTALL)
+        if not json_match:
+            raise HTTPException(status_code=500, detail=f"AI did not return structured price data. Response: {content}")
+
+        price_data = json.loads(json_match.group())
+        result = MandiPrice(
+            market=str(price_data.get("market", f"{district} Mandi")),
+            commodity=commodity,
+            min_price=float(price_data.get("min_price", 0)),
+            max_price=float(price_data.get("max_price", 0)),
+            modal_price=float(price_data.get("modal_price", 0))
+        )
         return MandiPriceResponse(
-            data=price_data, 
-            message=f"Found {len(price_data)} market price records for {commodity} in {district}."
+            data=[result],
+            message=f"AI-searched prices for {commodity} in {location} as of {today}. Lowest: ₹{result.min_price}, Avg: ₹{result.modal_price}, Highest: ₹{result.max_price} per Quintal."
         )
 
-    except requests.exceptions.HTTPError as e:
-        logger.error(f"HTTP Error fetching mandi data: {e.response.status_code} - {e.response.text}")
-        # Return more helpful error message
-        if e.response.status_code == 401:
-            raise HTTPException(status_code=500, detail="Invalid API key for government data portal. Please check DATA_GOV_API_KEY.")
-        elif e.response.status_code == 403:
-            raise HTTPException(status_code=503, detail="Access forbidden to government data portal. API key may be inactive or rate limited.")
-        else:
-            raise HTTPException(status_code=503, detail=f"Government data portal returned error {e.response.status_code}. Please try again later.")
-    except requests.exceptions.Timeout:
-        logger.error(f"Timeout connecting to government data portal")
-        raise HTTPException(status_code=503, detail="Government data portal is taking too long to respond. Please try again later.")
-    except requests.exceptions.ConnectionError as e:
-        logger.error(f"Connection Error fetching mandi data: {e}")
-        raise HTTPException(status_code=503, detail="Cannot connect to government data portal. Please check your internet connection and try again later.")
-    except requests.exceptions.RequestException as e:
-        logger.error(f"Request Error fetching mandi data: {e}")
-        raise HTTPException(status_code=503, detail="Network error while fetching data from government portal. Please try again later.")
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Unexpected error in mandi prices endpoint: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+        logger.error(f"Error in LLM mandi prices: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Error fetching prices via AI search: {str(e)}")
 
 
 @app.post("/schedule-notification")

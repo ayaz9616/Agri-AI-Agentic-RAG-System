@@ -77,7 +77,7 @@ def fetch_mandi_prices(selected_date, district, crop, market=None) -> List[Dict]
     # <<< CHANGE END >>>
 
     try:
-        response = requests.get(f"{API_URL}/mandi-prices", params=params, timeout=20)
+        response = requests.get(f"{API_URL}/mandi-prices", params=params, timeout=90)
         response.raise_for_status()
         result = response.json()
         st.info(result['message'])
@@ -1650,8 +1650,8 @@ with tab4:
 
 
 with tab5:
-    st.header("📈 Real-Time Mandi Price Lookup")
-    st.info("Select your district, crop, and date to get the latest market prices from Agmarknet.")
+    st.header("📈 Mandi Price Lookup — AI Powered")
+    st.info("Select your district, crop, and date. The AI will search the web for the latest mandi prices and return Lowest / Average / Highest price per Quintal.")
 
     kerala_crops = [
         "Paddy", "Coconut", "Pepper", "Banana", "Rubber", "Cashew", "Tapioca",
@@ -1682,7 +1682,7 @@ with tab5:
         if not selected_crop:
             st.warning("Please select a crop.")
         else:
-            with st.spinner(f"Fetching prices for {selected_crop}..."):
+            with st.spinner(f"🤖 Searching web for {selected_crop} prices via AI..."):
                 # <<< CHANGE START: Pass the market to the function >>>
                 price_data = fetch_mandi_prices(selected_date,
                                                 selected_district,
@@ -1699,31 +1699,12 @@ with tab5:
     if 'mandi_data' in st.session_state and not st.session_state.mandi_data.empty:
         df = st.session_state.mandi_data
         st.divider()
-        st.subheader(f"Prices for '{selected_crop}' in {selected_district} on {selected_date.strftime('%d %B, %Y')}")
+        row = df.iloc[0]
+        st.subheader(f"🌾 Prices for '{selected_crop}' — {row['market']}")
+        st.caption(f"Date: {selected_date.strftime('%d %B, %Y')} | Source: AI Web Search (Groq + Tavily)")
 
-        # --- Display Key Metrics ---
-        avg_modal_price = df['modal_price'].mean()
-        max_price = df['max_price'].max()
-        market_with_max_price = df.loc[df['max_price'].idxmax()]['market']
-
-        metric_col1, metric_col2 = st.columns(2)
-        metric_col1.metric(
-            label="Average Modal Price (per Quintal)",
-            value=f"₹ {avg_modal_price:,.2f}"
-        )
-        metric_col2.metric(
-            label="Highest Price Found",
-            value=f"₹ {max_price:,.2f}",
-            help=f"In {market_with_max_price} market"
-        )
-
-        # --- Display Data Table ---
-        st.dataframe(
-            df[['market', 'min_price', 'max_price', 'modal_price']],
-            use_container_width=True
-        )
-
-        # --- Display Bar Chart ---
-        st.subheader("Price Comparison Across Markets")
-        chart_data = df.set_index('market')[['min_price', 'max_price', 'modal_price']]
-        st.bar_chart(chart_data)                    
+        # --- 3 Key Metrics ---
+        c1, c2, c3 = st.columns(3)
+        c1.metric("📉 Lowest Price", f"₹ {row['min_price']:,.2f}", help="Min price per Quintal")
+        c2.metric("📊 Average Price", f"₹ {row['modal_price']:,.2f}", help="Modal/Avg price per Quintal")
+        c3.metric("📈 Highest Price", f"₹ {row['max_price']:,.2f}", help="Max price per Quintal")                    
