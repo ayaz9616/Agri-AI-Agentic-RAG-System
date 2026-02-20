@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Calendar, MapPin, Sprout, Bell, Loader2, CheckCircle, Clock } from 'lucide-react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
+import { pythonAPI_endpoints } from '../../services/api';
 
 const KERALA_DISTRICTS = [
   "Thiruvananthapuram", "Kollam", "Pathanamthitta", "Alappuzha",
@@ -53,8 +54,6 @@ const CropPlannerTab = ({ onAskQuestion }) => {
 
     setLoading(true);
     try {
-      const PYTHON_API = 'http://127.0.0.1:8000';
-      
       const reminderDays = [];
       if (formData.reminder3Day) reminderDays.push(3);
       if (formData.reminder1Day) reminderDays.push(1);
@@ -86,11 +85,7 @@ const CropPlannerTab = ({ onAskQuestion }) => {
         }
       };
 
-      const response = await axios.post(
-        `${PYTHON_API}/create-crop-plan`,
-        payload,
-        { timeout: 30000 }
-      );
+      const response = await pythonAPI_endpoints.createCropPlan(payload);
 
       setPlanCreated(true);
       setCreatedCropName(formData.cropType);

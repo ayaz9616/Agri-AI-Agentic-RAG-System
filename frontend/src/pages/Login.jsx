@@ -19,7 +19,7 @@ export default function Login() {
       setAuth(data.user, data.token);
       localStorage.setItem('token', data.token);
       toast.success('Login successful!');
-      navigate('/');
+      navigate('/dashboard');
     } catch (error) {
       toast.error(error.response?.data?.error || 'Login failed');
     } finally {

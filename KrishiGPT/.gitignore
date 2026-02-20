@@ -213,3 +213,11 @@ model/*.pth
 !model/*.dvc
 !model/.gitignore
 models/model.pkl
+
+# Database files (SQLite) - local chat history and sessions
+*.db
+chatbot.db
+checkpoints.db
+
+# Audio cache
+audio_cache/
