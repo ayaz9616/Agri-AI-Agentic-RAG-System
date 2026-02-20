@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { authAPI } from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import toast from 'react-hot-toast';
@@ -40,128 +41,180 @@ export default function Register() {
     }
   };
 
+  const containerVariants = {
+    hidden: { opacity: 0 },
+    visible: {
+      opacity: 1,
+      transition: {
+        staggerChildren: 0.08,
+        delayChildren: 0.2,
+      },
+    },
+  };
+
+  const itemVariants = {
+    hidden: { opacity: 0, y: 20 },
+    visible: {
+      opacity: 1,
+      y: 0,
+      transition: { duration: 0.8, ease: "easeOut" },
+    },
+  };
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 to-green-100 flex items-center justify-center px-4 py-8">
-      <div className="max-w-md w-full bg-white rounded-lg shadow-xl p-8">
-        <div className="text-center mb-6">
-          <h1 className="text-3xl font-bold text-green-600 mb-2">🌾 KrishiGPT</h1>
-          <p className="text-gray-600">Create your account</p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Name</label>
-            <input
-              type="text"
-              required
-              value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 focus:border-transparent"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-            <input
-              type="email"
-              required
-              value={formData.email}
-              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 focus:border-transparent"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={formData.password}
-              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 focus:border-transparent"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
-            <input
-              type="tel"
-              value={formData.phone}
-              onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 focus:border-transparent"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">District</label>
-            <select
-              value={formData.district}
-              onChange={(e) => setFormData({ ...formData, district: e.target.value })}
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 focus:border-transparent"
+    <div className="min-h-screen bg-[#0f0f0f] flex items-center justify-center px-4 py-8 pt-24">
+      <motion.div
+        className="max-w-md w-full"
+        variants={containerVariants}
+        initial="hidden"
+        animate="visible"
+      >
+        {/* Card Container */}
+        <motion.div
+          className="bg-[#E6D7B7] rounded-2xl shadow-2xl p-8"
+          variants={itemVariants}
+          whileHover={{ boxShadow: "0 20px 60px rgba(244, 237, 221, 0.2)" }}
+        >
+          {/* Header */}
+          <div className="text-center mb-6">
+            <motion.h1
+              className="text-4xl font-bold text-[#344128] mb-2"
+              variants={itemVariants}
             >
-              <option value="">Select District</option>
-              {DISTRICTS.map(district => (
-                <option key={district} value={district}>{district}</option>
-              ))}
-            </select>
+              Kishan Seva
+            </motion.h1>
+            <motion.p className="text-[#344128]/70 text-sm font-medium" variants={itemVariants}>
+              Create your farming account
+            </motion.p>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Role</label>
-            <div className="grid grid-cols-3 gap-2">
-              <label className="flex items-center cursor-pointer">
-                <input
-                  type="radio"
-                  name="role"
-                  value="farmer"
-                  checked={formData.role === 'farmer'}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-                  className="mr-2"
-                />
-                <span className="text-sm text-gray-700">👨‍🌾 Farmer</span>
-              </label>
-              <label className="flex items-center cursor-pointer">
-                <input
-                  type="radio"
-                  name="role"
-                  value="officer"
-                  checked={formData.role === 'officer'}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-                  className="mr-2"
-                />
-                <span className="text-sm text-gray-700">👮 Officer</span>
-              </label>
-              <label className="flex items-center cursor-pointer">
-                <input
-                  type="radio"
-                  name="role"
-                  value="admin"
-                  checked={formData.role === 'admin'}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-                  className="mr-2"
-                />
-                <span className="text-sm text-gray-700">👨‍💼 Admin</span>
-              </label>
-            </div>
-          </div>
+          {/* Form */}
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Name Field */}
+            <motion.div variants={itemVariants}>
+              <label className="block text-sm font-semibold text-[#344128] mb-2">Full Name</label>
+              <input
+                type="text"
+                required
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                className="w-full px-4 py-2.5 bg-[#F4EDDD] border-2 border-[#344128]/20 rounded-lg focus:outline-none focus:border-[#344128] focus:ring-2 focus:ring-[#344128]/10 transition-all text-[#344128] placeholder-[#344128]/50"
+                placeholder="Your name"
+              />
+            </motion.div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-green-600 text-white py-2 px-4 rounded-md hover:bg-green-700 transition disabled:opacity-50"
-          >
-            {loading ? 'Registering...' : 'Register'}
-          </button>
-        </form>
+            {/* Email Field */}
+            <motion.div variants={itemVariants}>
+              <label className="block text-sm font-semibold text-[#344128] mb-2">Email Address</label>
+              <input
+                type="email"
+                required
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                className="w-full px-4 py-2.5 bg-[#F4EDDD] border-2 border-[#344128]/20 rounded-lg focus:outline-none focus:border-[#344128] focus:ring-2 focus:ring-[#344128]/10 transition-all text-[#344128] placeholder-[#344128]/50"
+                placeholder="farmer@example.com"
+              />
+            </motion.div>
 
-        <p className="mt-6 text-center text-sm text-gray-600">
-          Already have an account?{' '}
-          <Link to="/login" className="text-green-600 hover:text-green-700 font-medium">
-            Login
-          </Link>
-        </p>
-      </div>
+            {/* Password Field */}
+            <motion.div variants={itemVariants}>
+              <label className="block text-sm font-semibold text-[#344128] mb-2">Password</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={formData.password}
+                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                className="w-full px-4 py-2.5 bg-[#F4EDDD] border-2 border-[#344128]/20 rounded-lg focus:outline-none focus:border-[#344128] focus:ring-2 focus:ring-[#344128]/10 transition-all text-[#344128] placeholder-[#344128]/50"
+                placeholder="••••••••"
+              />
+            </motion.div>
+
+            {/* Phone Field */}
+            <motion.div variants={itemVariants}>
+              <label className="block text-sm font-semibold text-[#344128] mb-2">Phone Number</label>
+              <input
+                type="tel"
+                value={formData.phone}
+                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                className="w-full px-4 py-2.5 bg-[#F4EDDD] border-2 border-[#344128]/20 rounded-lg focus:outline-none focus:border-[#344128] focus:ring-2 focus:ring-[#344128]/10 transition-all text-[#344128] placeholder-[#344128]/50"
+                placeholder="+91 XXXXXXXXXX"
+              />
+            </motion.div>
+
+            {/* District Field */}
+            <motion.div variants={itemVariants}>
+              <label className="block text-sm font-semibold text-[#344128] mb-2">District</label>
+              <select
+                value={formData.district}
+                onChange={(e) => setFormData({ ...formData, district: e.target.value })}
+                className="w-full px-4 py-2.5 bg-[#F4EDDD] border-2 border-[#344128]/20 rounded-lg focus:outline-none focus:border-[#344128] focus:ring-2 focus:ring-[#344128]/10 transition-all text-[#344128]"
+              >
+                <option value="">Select District</option>
+                {DISTRICTS.map(district => (
+                  <option key={district} value={district}>{district}</option>
+                ))}
+              </select>
+            </motion.div>
+
+            {/* Role Selection */}
+            <motion.div variants={itemVariants}>
+              <label className="block text-sm font-semibold text-[#344128] mb-3">Role</label>
+              <div className="grid grid-cols-3 gap-2">
+                {['farmer', 'officer', 'admin'].map((roleOption) => (
+                  <label
+                    key={roleOption}
+                    className={`flex items-center justify-center py-2 px-3 rounded-lg cursor-pointer transition-all border-2 ${
+                      formData.role === roleOption
+                        ? 'bg-[#344128] border-[#344128] text-[#E6D7B7]'
+                        : 'bg-[#F4EDDD] border-[#344128]/20 text-[#344128] hover:border-[#344128]/50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="role"
+                      value={roleOption}
+                      checked={formData.role === roleOption}
+                      onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                      className="sr-only"
+                    />
+                    <span className="text-xs font-semibold capitalize">{roleOption}</span>
+                  </label>
+                ))}
+              </div>
+            </motion.div>
+
+            {/* Submit Button */}
+            <motion.button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-[#344128] text-[#E6D7B7] py-3 px-4 rounded-lg hover:bg-[#344128]/90 transition-all font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed shadow-lg hover:shadow-xl mt-6"
+              variants={itemVariants}
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+            >
+              {loading ? (
+                <span className="flex items-center justify-center gap-2">
+                  <div className="animate-spin">⏳</div> Registering...
+                </span>
+              ) : (
+                'Create Account'
+              )}
+            </motion.button>
+          </form>
+
+          {/* Login Link */}
+          <motion.p className="mt-6 text-center text-sm text-[#344128]/70" variants={itemVariants}>
+            Already have an account?{' '}
+            <Link
+              to="/login"
+              className="text-[#344128] hover:text-[#fec81d] font-semibold transition-colors"
+            >
+              Sign in
+            </Link>
+          </motion.p>
+        </motion.div>
+      </motion.div>
     </div>
   );
 }

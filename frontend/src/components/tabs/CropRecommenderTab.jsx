@@ -170,11 +170,11 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
   return (
     <div className="p-6">
       <div className="mb-6">
-        <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-          <Sprout className="w-7 h-7 text-green-600" />
+        <h2 className="text-2xl font-bold text-[#344128] flex items-center gap-2">
+          <Sprout className="w-7 h-7 text-[#344128]" />
           Find the Best Crop for Your Land
         </h2>
-        <p className="text-gray-600 mt-2">Enter your soil and environmental conditions below to get a crop recommendation.</p>
+        <p className="text-[#344128]/60 mt-2">Enter your soil and environmental conditions below to get a crop recommendation.</p>
       </div>
 
       {/* Weather Fetch Button */}
@@ -182,7 +182,7 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
         <button
           onClick={fetchWeatherData}
           disabled={fetchingWeather}
-          className="w-full px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+          className="w-full px-4 py-3 bg-[#344128] text-white rounded-lg hover:bg-[#344128]/80 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
         >
           {fetchingWeather ? (
             <>
@@ -198,13 +198,13 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
         </button>
       </div>
 
-      <hr className="mb-6 border-gray-200" />
+      <hr className="mb-6 border-[#344128]/20" />
 
       {/* Soil Health Card OCR Section */}
-      <div className="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
+      <div className="mb-6 p-4 bg-[#344128]/10 rounded-lg border border-[#344128]/20">
         <button
           onClick={() => setShowOcr(!showOcr)}
-          className="w-full px-4 py-2 text-left font-semibold text-gray-800 hover:bg-gray-100 rounded transition-colors flex items-center gap-2"
+          className="w-full px-4 py-2 text-left font-semibold text-[#344128] hover:bg-[#344128]/10 rounded transition-colors flex items-center gap-2"
         >
           <ImageIcon className="w-5 h-5" />
           📄 Option 1: Upload Soil Health Card (OCR Extraction)
@@ -219,21 +219,21 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
                 onChange={handleSoilCardUpload}
                 className="hidden"
               />
-              <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 hover:border-green-500 transition-colors cursor-pointer bg-white">
+              <div className="border-2 border-dashed border-[#344128]/20 rounded-lg p-6 hover:border-[#344128] transition-colors cursor-pointer bg-white">
                 <div className="text-center">
-                  <p className="text-sm text-gray-600">Click to upload soil health card image</p>
-                  <p className="text-xs text-gray-500 mt-1">JPG, PNG (max 5MB)</p>
+                  <p className="text-sm text-[#344128]/60">Click to upload soil health card image</p>
+                  <p className="text-xs text-[#344128]/70 mt-1">JPG, PNG (max 5MB)</p>
                 </div>
               </div>
             </label>
 
             {soilCardImage && (
               <div className="space-y-3">
-                <img src={soilCardImage.preview} alt="Soil card" className="w-full h-auto rounded-lg border border-gray-200" />
+                <img src={soilCardImage.preview} alt="Soil card" className="w-full h-auto rounded-lg border border-[#344128]/20" />
                 <button
                   onClick={extractSoilDataFromCard}
                   disabled={ocrProcessing}
-                  className="w-full px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+                  className="w-full px-4 py-2 bg-[#344128] text-white rounded-lg hover:bg-[#344128]/80 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
                 >
                   {ocrProcessing ? (
                     <>
@@ -253,7 +253,7 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
       </div>
 
       <div className="mb-6 text-center ">
-        <p className="text-sm text-gray-600 font-semibold">OR</p>
+        <p className="text-sm text-[#344128]/60 font-semibold">OR</p>
       </div>
 
       {/* Input Form */}
@@ -261,13 +261,13 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
         {/* Left Column */}
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-[#344128] mb-2">
               District
             </label>
             <select
               value={district}
               onChange={(e) => setDistrict(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
             >
               {KERALA_DISTRICTS.map(dist => (
                 <option key={dist} value={dist}>{dist}</option>
@@ -276,7 +276,7 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-[#344128] mb-2">
               Nitrogen (N) Ratio in Soil (kg/ha)
             </label>
             <input
@@ -286,12 +286,12 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
               onChange={handleChange}
               min="0"
               max="150"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-[#344128] mb-2">
               Phosphorous (P) Ratio in Soil (kg/ha)
             </label>
             <input
@@ -301,12 +301,12 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
               onChange={handleChange}
               min="0"
               max="150"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-[#344128] mb-2">
               Potassium (K) Ratio in Soil (kg/ha)
             </label>
             <input
@@ -316,12 +316,12 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
               onChange={handleChange}
               min="0"
               max="210"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-[#344128] mb-2">
               Soil pH Value (0-14)
             </label>
             <input
@@ -332,7 +332,7 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
               min="0"
               max="14"
               step="0.1"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
             />
           </div>
         </div>
@@ -340,7 +340,7 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
         {/* Right Column */}
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-[#344128] mb-2">
               Temperature (°C): {formData.temperature}
             </label>
             <input
@@ -356,7 +356,7 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-[#344128] mb-2">
               Relative Humidity (%): {formData.humidity}
             </label>
             <input
@@ -372,7 +372,7 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-[#344128] mb-2">
               Seasonal Rainfall (mm)
             </label>
             <input
@@ -383,20 +383,20 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
               min="0"
               max="400"
               step="0.1"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
             />
-            <p className="text-xs text-gray-500 mt-1">Enter the average rainfall for the entire crop season in mm</p>
+            <p className="text-xs text-[#344128]/70 mt-1">Enter the average rainfall for the entire crop season in mm</p>
           </div>
         </div>
       </div>
 
-      <hr className="my-6 border-gray-200" />
+      <hr className="my-6 border-[#344128]/20" />
 
       {/* Predict Button */}
       <button
         onClick={predictCrop}
         disabled={loading}
-        className="w-full px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-2 text-lg font-semibold"
+        className="w-full px-6 py-3 bg-[#344128] text-white rounded-lg hover:bg-[#344128]/80 disabled:opacity-50 transition-colors flex items-center justify-center gap-2 text-lg font-semibold"
       >
         {loading ? (
           <>
@@ -413,16 +413,16 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
       {/* Results */}
       {recommendedCrop && (
         <div className="mt-6 space-y-4">
-          <div className="bg-green-50 border-2 border-green-500 rounded-lg p-6 text-center">
-            <h3 className="text-xl font-semibold text-gray-800 mb-2">
+          <div className="bg-[#344128]/10 border-2 border-[#344128] rounded-lg p-6 text-center">
+            <h3 className="text-xl font-semibold text-[#344128] mb-2">
               The recommended crop for these conditions is:
             </h3>
-            <p className="text-3xl font-bold text-green-700 capitalize">{recommendedCrop}</p>
+            <p className="text-3xl font-bold text-[#344128] capitalize">{recommendedCrop}</p>
           </div>
 
           <button
             onClick={handleAskAboutCrop}
-            className="w-full px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
+            className="w-full px-4 py-3 bg-[#344128] text-white rounded-lg hover:bg-[#344128]/80 transition-colors flex items-center justify-center gap-2"
           >
             <MessageSquare className="w-5 h-5" />
             💬 Ask about growing {recommendedCrop}

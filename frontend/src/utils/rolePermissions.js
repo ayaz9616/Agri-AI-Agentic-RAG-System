@@ -11,9 +11,9 @@ export const ROLES = {
 };
 
 export const ROLE_NAMES = {
-  farmer: '👨‍🌾 Farmer',
-  officer: '👮 Officer',
-  admin: '👨‍💼 Admin'
+  farmer: 'Farmer',
+  officer: 'Officer',
+  admin: 'Admin'
 };
 
 export const ROLE_COLORS = {

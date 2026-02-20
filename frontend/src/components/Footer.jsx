@@ -1,63 +1,73 @@
+import { Github, Linkedin, Twitter } from 'lucide-react'
+
 export default function Footer() {
   return (
-    <footer className="bg-[#F4EDDD] text-[#344128] py-16">
-      <div className="max-w-7xl mx-auto px-8">
-        {/* Footer Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-12 mb-12">
-          {/* Brand Section */}
-          <div className="md:col-span-1">
-            <h3 className="text-2xl font-bold mb-4">Kishan Seva</h3>
-            <p className="text-sm opacity-75">
+    // Footer container with a top border
+    <footer className="bg-[#E6D7B7] border-t border-[#344128]/20 py-8 -mt-12 lg:-mt-20">
+      <div className="container mx-auto max-w-7xl px-4">
+        <div className="flex flex-col sm:flex-row items-center justify-between space-y-6 sm:space-y-0">
+
+          {/* Copyright Information */}
+          <div className="text-center sm:text-left">
+            <p className="text-base text-[#344128]">
+              © {new Date().getFullYear()} Kishan Seva. All rights reserved.
+            </p>
+            <p className="mt-1 text-sm text-[#344128]/60">
               Empowering farmers through AI-driven agricultural solutions.
+            </p>
+            {/* Contact emails for queries */}
+            <p className="mt-2 text-sm text-[#344128]/70">
+              For any query:&nbsp;
+              <a href="mailto:contact@kishanseva.com" className="underline hover:text-[#344128]">contact@kishanseva.com</a>
+            </p>
+            <p className="mt-2 text-sm text-[#344128]/70">
+              <a href="/contributors" className="underline hover:text-[#344128] transition-colors duration-200">
+                Meet our Contributors
+              </a>
             </p>
           </div>
 
-          {/* Quick Links */}
-          <div>
-            <h4 className="font-semibold mb-4 text-lg">Product</h4>
-            <ul className="space-y-2 text-sm">
-              <li><a href="#" className="hover:text-green-600 transition">Features</a></li>
-              <li><a href="#" className="hover:text-green-600 transition">Pricing</a></li>
-              <li><a href="#" className="hover:text-green-600 transition">Security</a></li>
-              <li><a href="#" className="hover:text-green-600 transition">Roadmap</a></li>
-            </ul>
-          </div>
-
-          {/* Company */}
-          <div>
-            <h4 className="font-semibold mb-4 text-lg">Company</h4>
-            <ul className="space-y-2 text-sm">
-              <li><a href="#" className="hover:text-green-600 transition">About</a></li>
-              <li><a href="#" className="hover:text-green-600 transition">Blog</a></li>
-              <li><a href="#" className="hover:text-green-600 transition">Careers</a></li>
-              <li><a href="#" className="hover:text-green-600 transition">Contact</a></li>
-            </ul>
-          </div>
-
-          {/* Legal */}
-          <div>
-            <h4 className="font-semibold mb-4 text-lg">Legal</h4>
-            <ul className="space-y-2 text-sm">
-              <li><a href="#" className="hover:text-green-600 transition">Privacy</a></li>
-              <li><a href="#" className="hover:text-green-600 transition">Terms</a></li>
-              <li><a href="#" className="hover:text-green-600 transition">Cookies</a></li>
-              <li><a href="#" className="hover:text-green-600 transition">Compliance</a></li>
-            </ul>
-          </div>
-        </div>
-
-        {/* Divider */}
-        <div className="h-px bg-[#344128] opacity-20 mb-8"></div>
-
-        {/* Bottom Section */}
-        <div className="flex flex-col md:flex-row justify-between items-center text-sm opacity-75">
-          <p>&copy; 2026 Kishan Seva. All rights reserved.</p>
-          <div className="flex gap-6 mt-4 md:mt-0">
-            <a href="#" className="hover:text-green-600 transition">Twitter</a>
-            <a href="#" className="hover:text-green-600 transition">LinkedIn</a>
-            <a href="#" className="hover:text-green-600 transition">GitHub</a>
+          {/* Social Media Links */}
+          <div className="flex items-center space-x-5">
+            {/* Social Icons */}
+            <a
+              href="https://twitter.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Twitter"
+              className="text-[#344128]/60 hover:text-[#344128] transition-colors duration-300"
+            >
+              <Twitter size={22} />
+            </a>
+            <a
+              href="https://github.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="GitHub"
+              className="text-[#344128]/60 hover:text-[#344128] transition-colors duration-300"
+            >
+              <Github size={22} />
+            </a>
+            <a
+              href="https://linkedin.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="LinkedIn"
+              className="text-[#344128]/60 hover:text-[#344128] transition-colors duration-300"
+            >
+              <Linkedin size={22} />
+            </a>
           </div>
         </div>
+
+        {/* --- BRANDING --- */}
+        <div className="mt-8 pt-8 border-t border-[#344128]/20 text-center">
+          <p className="text-7xl sm:text-8xl md:text-9xl font-bold tracking-wider 
+                        bg-gradient-to-b from-[#344128] to-[#344128]/40 bg-clip-text text-transparent">
+            Kishan Seva
+          </p>
+        </div>
+
       </div>
     </footer>
   );
