@@ -2,6 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { Send, ThumbsUp, ThumbsDown, Volume2, Paperclip, FileImage, FileText, Loader2 } from 'lucide-react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 const ChatTab = ({ threadId, pendingMessage, onMessageSent, responseLanguage = 'en' }) => {
   const [messages, setMessages] = useState([]);
@@ -196,7 +198,15 @@ const ChatTab = ({ threadId, pendingMessage, onMessageSent, responseLanguage = '
                   : 'bg-[#344128]/10 text-[#344128]'
               }`}
             >
-              <div className="whitespace-pre-wrap">{msg.content}</div>
+              <div className={`prose prose-sm max-w-none ${
+                msg.role === 'user' 
+                  ? 'prose-invert prose-headings:text-[#E6D7B7] prose-p:text-[#E6D7B7] prose-strong:text-[#E6D7B7] prose-code:text-[#E6D7B7] prose-pre:bg-[#344128]/30 prose-li:text-[#E6D7B7]' 
+                  : 'prose-headings:text-[#344128] prose-p:text-[#344128] prose-strong:text-[#344128] prose-code:bg-[#344128]/20 prose-code:text-[#344128] prose-pre:bg-[#344128]/10 prose-li:text-[#344128]'
+              }`}>
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  {msg.content}
+                </ReactMarkdown>
+              </div>
 
               {/* Attached Files */}
               {msg.attachedFiles && msg.attachedFiles.length > 0 && (
