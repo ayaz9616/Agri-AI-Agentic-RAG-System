@@ -18,7 +18,8 @@ export default function Register() {
     email: '',
     password: '',
     phone: '',
-    district: ''
+    district: '',
+    role: 'farmer'
   });
   const [loading, setLoading] = useState(false);
 
@@ -104,6 +105,45 @@ export default function Register() {
                 <option key={district} value={district}>{district}</option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Role</label>
+            <div className="grid grid-cols-3 gap-2">
+              <label className="flex items-center cursor-pointer">
+                <input
+                  type="radio"
+                  name="role"
+                  value="farmer"
+                  checked={formData.role === 'farmer'}
+                  onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                  className="mr-2"
+                />
+                <span className="text-sm text-gray-700">👨‍🌾 Farmer</span>
+              </label>
+              <label className="flex items-center cursor-pointer">
+                <input
+                  type="radio"
+                  name="role"
+                  value="officer"
+                  checked={formData.role === 'officer'}
+                  onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                  className="mr-2"
+                />
+                <span className="text-sm text-gray-700">👮 Officer</span>
+              </label>
+              <label className="flex items-center cursor-pointer">
+                <input
+                  type="radio"
+                  name="role"
+                  value="admin"
+                  checked={formData.role === 'admin'}
+                  onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                  className="mr-2"
+                />
+                <span className="text-sm text-gray-700">👨‍💼 Admin</span>
+              </label>
+            </div>
           </div>
 
           <button
