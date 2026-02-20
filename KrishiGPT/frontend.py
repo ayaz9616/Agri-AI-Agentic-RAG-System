@@ -17,6 +17,7 @@ from gtts import gTTS
 import numpy as np  # <<< ADDED IMPORT
 from config import KERALA_DISTRICTS , KERALA_DISTRICT_COORDS
 from dotenv import load_dotenv
+from voice_assistant import render_voice_assistant
 # OCR imports for soil health card extraction
 from PIL import Image
 import pytesseract
@@ -606,6 +607,14 @@ if 'predicted_crop_name' not in st.session_state:
 if 'predicted_crop_conditions' not in st.session_state:
     st.session_state.predicted_crop_conditions = {}
 
+# Disease prediction session state
+if 'disease_predicted' not in st.session_state:
+    st.session_state.disease_predicted = False
+if 'predicted_disease_name' not in st.session_state:
+    st.session_state.predicted_disease_name = None
+if 'selected_crop_for_disease' not in st.session_state:
+    st.session_state.selected_crop_for_disease = None
+
 # Mandi price tracking session state
 if 'mandi_fetch_time' not in st.session_state:
     st.session_state.mandi_fetch_time = None
@@ -767,12 +776,14 @@ st.caption("AI-powered farming assistant for Kerala farmers")
 if st.session_state.get('switch_to_chat', False):
     st.success("✅ Question ready! Navigate to the **💬 Ask Expert** tab to see your question.", icon="💬")
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
     "💬 Ask Expert",
     "🌿 Crop Disease Detection",
     "📊 Crop Recommender",
     "🗓️ Crop Schedule Planner",
-    "📈 Mandi Prices"
+    "📈 Mandi Prices",
+    "🌱 Yield Optimizer",
+    "🎙️ Voice Assistant"
 ])
 
 # -------------------- Chatbot Tab --------------------
@@ -927,6 +938,38 @@ with tab1:
                     )
                 st.markdown("---")
 
+    # Disease detection quick-scan in chat
+    with st.expander("🔬 Scan crop image for disease (send to chat)", expanded=False):
+        disease_img = st.file_uploader(
+            "Upload a crop leaf/stem image",
+            type=["jpg", "jpeg", "png"],
+            key="chat_disease_img",
+            help="The detected disease will be sent directly to the chatbot for cure advice"
+        )
+        if disease_img:
+            col_img, col_btn = st.columns([2, 1])
+            with col_img:
+                st.image(disease_img, width=180)
+            with col_btn:
+                if st.button("🧪 Detect & Ask", key="chat_disease_detect_btn", use_container_width=True):
+                    with st.spinner("Detecting disease..."):
+                        try:
+                            files = {"file": (disease_img.name, disease_img.getvalue(), disease_img.type)}
+                            resp = requests.post(f"{API_URL}/api/predict-disease/", files=files, timeout=30)
+                            if resp.status_code == 200:
+                                pred_data = resp.json()
+                                disease_name = pred_data.get("prediction", "Unknown disease")
+                                st.success(f"Detected: **{disease_name}**")
+                                st.session_state.pending_input = (
+                                    f"I scanned my crop leaf and the disease detection model identified: '{disease_name}'. "
+                                    f"What is this disease, how serious is it, and what is the best treatment or cure?"
+                                )
+                                st.rerun()
+                            else:
+                                st.error(f"Detection failed: {resp.text[:200]}")
+                        except Exception as _e:
+                            st.error(f"Error: {str(_e)}")
+
     user_input = None
     if 'voice_input' in st.session_state and st.session_state.voice_input:
         user_input = st.session_state.pop('voice_input')
@@ -1011,15 +1054,25 @@ with tab1:
 # -------------------- Disease Prediction Tab --------------------
 # (This section remains unchanged)
 with tab2:
-    st.header("🔬 Disease Prediction from Medical Images")
-    st.info("Upload a medical image for AI-powered disease prediction")
+    st.header("🔬 Plant Disease Detection from Crop Images")
+    st.info("Upload a crop/plant leaf image for AI-powered disease detection")
 
     upload_col, result_col = st.columns([1, 1])
 
     with upload_col:
-        st.subheader("Upload Image")
+        st.subheader("Select Crop & Upload Image")
+        
+        # Crop selection dropdown
+        selected_crop_disease = st.selectbox(
+            "Select Crop Type",
+            options=["-- Select Crop --", "Wheat", "Maize", "Cotton", "Sugarcane", "Rice"],
+            help="Select the crop type for disease detection"
+        )
+        
+        st.divider()
+        
         uploaded_file = st.file_uploader(
-            "Choose a medical image",
+            "Choose a crop/plant leaf image",
             type=["jpg", "jpeg", "png"],
             help="Supported formats: JPG, JPEG, PNG"
         )
@@ -1028,32 +1081,40 @@ with tab2:
             st.image(uploaded_file, caption="Uploaded Image", use_column_width=True)
 
             if st.button("🔍 Analyze Image", type="primary", use_container_width=True):
-                with st.spinner("Analyzing image..."):
-                    try:
-                        uploaded_file.seek(0)
-                        file_tuple = (
-                            uploaded_file.name,
-                            uploaded_file.read(),
-                            uploaded_file.type or "application/octet-stream"
-                        )
-                        response = requests.post(
-                            f"{API_URL}/api/predict-disease/",
-                            files={"file": file_tuple},
-                            timeout=60
-                        )
+                # Validate crop selection
+                if selected_crop_disease == "-- Select Crop --":
+                    st.error("⚠️ Please select a crop type before analyzing the image!")
+                else:
+                    with st.spinner("Analyzing image..."):
+                        try:
+                            uploaded_file.seek(0)
+                            file_tuple = (
+                                uploaded_file.name,
+                                uploaded_file.read(),
+                                uploaded_file.type or "application/octet-stream"
+                            )
+                            response = requests.post(
+                                f"{API_URL}/api/predict-disease/",
+                                files={"file": file_tuple},
+                                timeout=60
+                            )
 
-                        if response.status_code == 200:
-                            st.session_state.prediction_results = response.json()
-                            st.success("Analysis complete!")
-                        else:
-                            st.error(f"Analysis failed: {response.status_code}")
-                            if response.text:
-                                st.error(f"Error details: {response.text}")
+                            if response.status_code == 200:
+                                st.session_state.prediction_results = response.json()
+                                st.session_state.disease_predicted = True
+                                predicted_disease = response.json().get('prediction', 'Unknown')
+                                st.session_state.predicted_disease_name = predicted_disease
+                                st.session_state.selected_crop_for_disease = selected_crop_disease
+                                st.success("Analysis complete!")
+                            else:
+                                st.error(f"Analysis failed: {response.status_code}")
+                                if response.text:
+                                    st.error(f"Error details: {response.text}")
 
-                    except requests.exceptions.RequestException as e:
-                        st.error(f"Request failed: {e}")
-                    except Exception as e:
-                        st.error(f"Unexpected error: {e}")
+                        except requests.exceptions.RequestException as e:
+                            st.error(f"Request failed: {e}")
+                        except Exception as e:
+                            st.error(f"Unexpected error: {e}")
 
     with result_col:
         st.subheader("Analysis Results")
@@ -1062,6 +1123,10 @@ with tab2:
             results = st.session_state.prediction_results
             prediction = results.get('prediction', 'No prediction available')
             probabilities = results.get("probabilities", [])
+            
+            # Display crop type if available
+            if st.session_state.get('selected_crop_for_disease'):
+                st.info(f"🌾 **Crop Type:** {st.session_state.selected_crop_for_disease}")
 
             st.metric("Predicted Disease", prediction)
 
@@ -1099,6 +1164,52 @@ with tab2:
                 st.rerun()
         else:
             st.info("Upload and analyze an image to see results here")
+    
+    # Show suggested questions if disease was just predicted
+    if st.session_state.get('disease_predicted', False) and st.session_state.get('predicted_disease_name'):
+        st.markdown("---")
+        st.markdown("### 💡 Common Questions About This Disease")
+        st.info("🌿 Click on any question below to get expert guidance in the chat:")
+        
+        disease_name = st.session_state.predicted_disease_name
+        crop_type = st.session_state.get('selected_crop_for_disease', 'plants')
+        crop_context = f"{crop_type}" if crop_type else "plants"
+        
+        # Generate disease-related questions that farmers commonly ask
+        disease_questions = [
+            f"What causes {disease_name} in {crop_context}?",
+            f"How can I prevent {disease_name} in my {crop_context} crops?",
+            f"What are the best treatment methods for {disease_name} in {crop_context}?",
+            f"Which organic remedies work against {disease_name} in {crop_context}?",
+            f"What pesticides or fungicides should I use for {disease_name} in {crop_context}?",
+            f"How does {disease_name} spread in {crop_context} and how can I control it?",
+            f"What are the early symptoms of {disease_name} I should watch for in {crop_context}?",
+            f"Can {disease_name} in my {crop_context} field affect other crops?"
+        ]
+        
+        # Create two columns for better layout
+        col1, col2 = st.columns(2)
+        
+        for idx, question in enumerate(disease_questions):
+            with col1 if idx % 2 == 0 else col2:
+                if st.button(
+                    f"❓ {question}",
+                    key=f"disease_question_{idx}",
+                    use_container_width=True,
+                    type="secondary"
+                ):
+                    # Set the question to be used in chat
+                    st.session_state.pending_input = question
+                    st.session_state.disease_predicted = False  # Clear the flag
+                    st.session_state.switch_to_chat = True
+                    st.rerun()
+        
+        st.markdown("---")
+        
+        # Add button to dismiss suggestions
+        if st.button("✅ Done, Hide Questions", key="hide_disease_questions", use_container_width=True):
+            st.session_state.disease_predicted = False
+            st.rerun()
 
 # -------------------- Dashboard Tab --------------------
 with tab3:
@@ -1560,81 +1671,54 @@ with tab4:
         # Display plans
         if st.session_state.crop_plans:
             for plan in st.session_state.crop_plans:
-                with st.expander(f"🌾 {plan['crop_name']} - {plan.get('variety', '')} ({plan['area']['value']} {plan['area']['unit']})", expanded=True):
+                # Build expander title with available data
+                variety_text = f" - {plan.get('variety', '')}" if plan.get('variety') else ""
+                area_text = f" ({plan.get('area_value', 0)} {plan.get('area_unit', '')})" if plan.get('area_value') else ""
+                
+                with st.expander(f"🌾 {plan['crop_name']}{variety_text}{area_text}", expanded=True):
                     # Plan summary
-                    col1, col2, col3, col4 = st.columns(4)
+                    col1, col2, col3 = st.columns(3)
                     
                     with col1:
-                        st.metric("📅 Planting Date", plan['planting_date'])
+                        st.metric("📅 Planting Date", plan.get('planting_date', 'N/A'))
                     with col2:
-                        st.metric("🌾 Expected Harvest", plan['expected_harvest_date'])
+                        st.metric("🌱 Current Stage", plan.get('current_stage', 'N/A'))
                     with col3:
-                        progress_pct = plan['progress']['completion_percentage']
-                        st.metric("✅ Progress", f"{progress_pct}%")
-                    with col4:
-                        completed = plan['progress']['completed_activities']
-                        total = plan['progress']['total_activities']
-                        st.metric("📊 Activities", f"{completed}/{total}")
-                    
-                    # Next activity highlight
-                    if plan.get('next_activity'):
-                        next_act = plan['next_activity']
-                        st.info(f"🔔 **Next Activity:** {next_act['activity_name']} on {next_act['planned_date']}")
+                        st.metric("📍 Location", f"{plan.get('district', 'N/A')}, {plan.get('state', 'N/A')}")
                     
                     st.divider()
                     
-                    # Activities timeline
-                    st.write("### 📋 Activity Timeline")
+                    # Additional details
+                    detail_col1, detail_col2 = st.columns(2)
                     
-                    # Handle both 'activities' and 'planned_activities' keys
-                    activities_list = plan.get('activities', plan.get('planned_activities', []))
+                    with detail_col1:
+                        st.write("**🏞️ Soil & Irrigation:**")
+                        soil = plan.get('soil_type', 'Not specified')
+                        irrigation = plan.get('irrigation_type', 'Not specified')
+                        st.text(f"Soil Type: {soil}")
+                        st.text(f"Irrigation: {irrigation}")
                     
-                    for activity in activities_list:
-                        status = activity['status']
-                        
-                        # Status icon and color
-                        if status == "completed":
-                            icon = "✅"
-                            color = "green"
-                        elif status == "in_progress":
-                            icon = "🔄"
-                            color = "blue"
-                        elif status == "delayed":
-                            icon = "⚠️"
-                            color = "red"
-                        else:
-                            icon = "⏳"
-                            color = "gray"
-                        
-                        activity_date = activity.get('adjusted_date') or activity['planned_date']
-                        
-                        with st.container():
-                            act_col1, act_col2, act_col3 = st.columns([3, 2, 2])
-                            
-                            with act_col1:
-                                st.markdown(f"{icon} **{activity['activity_name']}**")
-                            with act_col2:
-                                st.text(f"📅 {activity_date}")
-                            with act_col3:
-                                if status in ["pending", "in_progress"]:
-                                    if st.button(f"Mark Complete", key=f"complete_{activity['activity_id']}"):
-                                        # Update activity status
-                                        try:
-                                            update_payload = {
-                                                "plan_id": plan['plan_id'],
-                                                "activity_id": activity['activity_id'],
-                                                "status": "completed",
-                                                "completed_date": datetime.today().strftime("%Y-%m-%d")
-                                            }
-                                            update_response = requests.post(
-                                                f"{API_URL}/update-activity-status",
-                                                json=update_payload
-                                            )
-                                            if update_response.status_code == 200:
-                                                st.success("Activity marked as completed!")
-                                                st.rerun()
-                                        except Exception as e:
-                                            st.error(f"Error: {str(e)}")
+                    with detail_col2:
+                        st.write("**🔔 Notifications:**")
+                        notif_enabled = "Enabled ✅" if plan.get('notification_enabled') else "Disabled ❌"
+                        notif_time = plan.get('notification_time', 'N/A')
+                        notif_lang = plan.get('notification_language', 'English')
+                        st.text(f"Status: {notif_enabled}")
+                        st.text(f"Time: {notif_time}")
+                        st.text(f"Language: {notif_lang}")
+                    
+                    st.divider()
+                    
+                    # Action buttons
+                    btn_col1, btn_col2 = st.columns(2)
+                    
+                    with btn_col1:
+                        if st.button("📝 Update Stage", key=f"update_{plan['id']}", use_container_width=True):
+                            st.info("Stage update feature coming soon!")
+                    
+                    with btn_col2:
+                        if st.button("🗑️ Delete Plan", key=f"delete_{plan['id']}", use_container_width=True, type="secondary"):
+                            st.warning("Delete feature coming soon!")
                     
                     st.divider()
                     
@@ -1651,25 +1735,13 @@ with tab4:
                         with [sugg_col1, sugg_col2, sugg_col3][idx]:
                             if st.button(
                                 f"❓ {suggestion[:50]}...",
-                                key=f"plan_sugg_{plan['plan_id']}_{idx}",
+                                key=f"plan_sugg_{plan['id']}_{idx}",
                                 use_container_width=True,
                                 help=suggestion
                             ):
                                 st.session_state.pending_input = suggestion
                                 st.session_state.switch_to_chat = True
                                 st.rerun()
-                    
-                    st.divider()
-                    
-                    # Cancel plan button
-                    if st.button(f"🗑️ Cancel Plan", key=f"cancel_{plan['plan_id']}", type="secondary"):
-                        try:
-                            delete_response = requests.delete(f"{API_URL}/cancel-plan/{plan['plan_id']}")
-                            if delete_response.status_code == 200:
-                                st.success("Plan cancelled successfully!")
-                                st.rerun()
-                        except Exception as e:
-                            st.error(f"Error: {str(e)}")
         else:
             st.info("👆 Enter your phone number and click 'Load My Plans' to view your crop schedules.")
     
@@ -2508,4 +2580,370 @@ with tab5:
                     else:
                         st.info("No active price alerts. Create one above!")
             except Exception as e:
-                st.warning("Could not load your alerts. Please try again later.")                    
+                st.warning("Could not load your alerts. Please try again later.")
+
+# -------------------- Yield Optimizer Tab --------------------
+with tab6:
+    st.markdown("## 🌱 Yield Optimizer")
+    st.markdown("Get a **personalized yield improvement plan** based on your farm details.")
+
+    if "yield_report" not in st.session_state:
+        st.session_state.yield_report = None
+    if "yield_history" not in st.session_state:
+        st.session_state.yield_history = []
+    if "yo_detected_soil" not in st.session_state:
+        st.session_state.yo_detected_soil = "Loamy"
+
+    KERALA_DISTRICTS = [
+        "Thiruvananthapuram", "Kollam", "Pathanamthitta", "Alappuzha",
+        "Kottayam", "Idukki", "Ernakulam", "Thrissur", "Palakkad",
+        "Malappuram", "Kozhikode", "Wayanad", "Kannur", "Kasaragod"
+    ]
+    KERALA_CROPS = [
+        "Rice (Paddy)", "Coconut", "Banana", "Rubber", "Tea", "Coffee",
+        "Black Pepper", "Cardamom", "Cassava (Tapioca)", "Sweet Potato",
+        "Arecanut", "Cashew", "Ginger", "Turmeric", "Pineapple",
+        "Jackfruit", "Mango", "Vegetables (Mixed)", "Sugarcane", "Maize",
+        "Wheat", "Cotton", "Soybean", "Groundnut"
+    ]
+
+    # ---- Soil Detection (OUTSIDE form — file_uploader cannot be inside st.form) ----
+    KERALA_SOIL_MAP = {
+        "Thiruvananthapuram": "Laterite", "Kollam": "Laterite", "Pathanamthitta": "Laterite",
+        "Alappuzha": "Alluvial", "Kottayam": "Laterite", "Idukki": "Red Soil",
+        "Ernakulam": "Alluvial", "Thrissur": "Laterite", "Palakkad": "Loamy",
+        "Malappuram": "Laterite", "Kozhikode": "Laterite", "Wayanad": "Red Soil",
+        "Kannur": "Laterite", "Kasaragod": "Laterite"
+    }
+
+    def detect_soil_from_image(image_file):
+        """Detect soil type using Groq Vision (Llama 4 Scout)"""
+        from groq import Groq
+        _groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+        img_bytes = image_file.read()
+        b64_image = base64.b64encode(img_bytes).decode("utf-8")
+        mime = "image/png" if image_file.name.lower().endswith(".png") else "image/jpeg"
+        response = _groq_client.chat.completions.create(
+            model="meta-llama/llama-4-scout-17b-16e-instruct",
+            messages=[{
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_image}"}},
+                    {"type": "text", "text": (
+                        "You are an expert agricultural soil analyst for India. "
+                        "Analyze this soil image and identify the soil type. "
+                        "Return ONLY this exact format:\n"
+                        "SOIL_TYPE | CONFIDENCE% | ONE_LINE_REASON\n"
+                        "SOIL_TYPE must be one of: Sandy, Clay, Loamy, Laterite, Red Soil, Black Soil, Alluvial"
+                    )}
+                ]
+            }],
+            max_tokens=120
+        )
+        result = response.choices[0].message.content.strip()
+        parts = [p.strip() for p in result.split("|")]
+        return {
+            "soil_type": parts[0] if parts else "Loamy",
+            "confidence": parts[1] if len(parts) > 1 else "N/A",
+            "reason": parts[2] if len(parts) > 2 else "N/A"
+        }
+
+    st.markdown("### 🪱 Soil Type")
+    soil_option = st.radio(
+        "How would you like to provide soil information?",
+        ["I know my soil type", "📸 Upload soil photo (AI Detection)", "📍 Auto-detect from district"],
+        key="soil_detection_option",
+        horizontal=True
+    )
+
+    if soil_option == "I know my soil type":
+        st.session_state.yo_detected_soil = st.selectbox(
+            "Select Soil Type",
+            ["Loamy", "Sandy Loam", "Clay", "Laterite", "Red Soil", "Black Soil", "Alluvial"],
+            key="yo_soil_manual"
+        )
+
+    elif soil_option == "📸 Upload soil photo (AI Detection)":
+        uploaded_soil = st.file_uploader(
+            "Upload a clear photo of your soil", type=["jpg", "jpeg", "png"], key="soil_image_upload"
+        )
+        if uploaded_soil:
+            col_img, col_res = st.columns([1, 2])
+            with col_img:
+                st.image(uploaded_soil, caption="Uploaded soil photo", use_container_width=True)
+            with col_res:
+                with st.spinner("🔍 Analyzing soil with Groq AI..."):
+                    try:
+                        result = detect_soil_from_image(uploaded_soil)
+                        st.session_state.yo_detected_soil = result["soil_type"]
+                        st.success(f"✅ Detected: **{result['soil_type']}** ({result['confidence']})")
+                        st.info(f"📝 {result['reason']}")
+                    except Exception as _soil_err:
+                        st.warning(f"⚠️ Could not detect from image: {_soil_err}. Using default.")
+        else:
+            st.info("📷 Upload a clear photo of your soil for AI-powered detection.")
+
+    elif soil_option == "📍 Auto-detect from district":
+        _auto_district = st.selectbox(
+            "Select your district for auto-detection", KERALA_DISTRICTS, key="soil_auto_district"
+        )
+        _auto_soil = KERALA_SOIL_MAP.get(_auto_district, "Loamy")
+        st.session_state.yo_detected_soil = _auto_soil
+        st.success(f"✅ Estimated soil for **{_auto_district}**: **{_auto_soil}**")
+        st.caption("Based on Kerala district soil profiles. Upload a photo for higher accuracy.")
+
+    st.markdown(f"**🪱 Soil type for analysis:** `{st.session_state.yo_detected_soil}`")
+    st.divider()
+
+    with st.form("yield_optimizer_form"):
+        st.markdown("### 📋 Your Farm Details")
+        col1, col2 = st.columns(2)
+
+        with col1:
+            yo_crop = st.selectbox("🌾 Crop", KERALA_CROPS, key="yo_crop")
+            yo_current_yield = st.number_input(
+                "📦 Current Yield (quintals/acre)", min_value=0.1, max_value=500.0,
+                value=15.0, step=0.5, key="yo_yield"
+            )
+            yo_area = st.number_input(
+                "🌍 Farm Area (acres)", min_value=0.1, max_value=1000.0,
+                value=2.0, step=0.5, key="yo_area"
+            )
+            yo_season = st.selectbox(
+                "🌤️ Season", ["Kharif (Jun–Nov)", "Rabi (Nov–Apr)", "Zaid (Apr–Jun)", "Year-round"],
+                key="yo_season"
+            )
+
+        with col2:
+            yo_district = st.selectbox("📍 District", KERALA_DISTRICTS, key="yo_district")
+            st.info(f"🪱 Soil Type: **{st.session_state.yo_detected_soil}** *(set above)*")
+            yo_irrigation = st.selectbox(
+                "💧 Irrigation Type",
+                ["Rainfed", "Drip Irrigation", "Flood Irrigation", "Sprinkler", "Canal", "Well/Borewell"],
+                key="yo_irrigation"
+            )
+            yo_fertilizer = st.text_input(
+                "🧪 Fertilizers Currently Used",
+                value="Urea, DAP",
+                key="yo_fertilizer",
+                help="e.g. Urea, DAP, Potash, Organic manure"
+            )
+
+        submitted = st.form_submit_button("🚀 Get Optimization Plan", use_container_width=True, type="primary")
+
+    if submitted:
+        with st.spinner("🔍 Analyzing your farm & searching for best practices..."):
+            try:
+                payload = {
+                    "crop_name": yo_crop,
+                    "current_yield": yo_current_yield,
+                    "area_acres": yo_area,
+                    "state": "Kerala",
+                    "district": yo_district,
+                    "soil_type": st.session_state.yo_detected_soil,
+                    "irrigation_type": yo_irrigation,
+                    "fertilizers_used": yo_fertilizer,
+                    "season": yo_season,
+                    "user_id": st.session_state.get("user_phone", "guest")
+                }
+                resp = requests.post(f"{API_URL}/yield-optimizer", json=payload, timeout=90)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    st.session_state.yield_report = data
+                    # prepend to history
+                    st.session_state.yield_history.insert(0, {
+                        "crop": yo_crop, "district": yo_district,
+                        "current_yield": yo_current_yield, "area": yo_area,
+                        "data": data
+                    })
+                    st.success("✅ Optimization report ready!")
+                else:
+                    st.error(f"Failed: {resp.text[:300]}")
+            except Exception as ex:
+                st.error(f"Error: {str(ex)}")
+
+    # ---- Display Report ----
+    if st.session_state.yield_report:
+        report = st.session_state.yield_report.get("report", {})
+        crop_name = st.session_state.yield_report.get("crop", "")
+
+        st.markdown("---")
+        st.markdown(f"## 📊 Yield Optimization Report — {crop_name}")
+
+        # Yield metrics
+        m1, m2, m3, m4 = st.columns(4)
+        history_entry = st.session_state.yield_history[0] if st.session_state.yield_history else {}
+        cur_yield = history_entry.get("current_yield", 0)
+        tgt_min = report.get("target_yield_min", 0)
+        tgt_max = report.get("target_yield_max", 0)
+        gap_pct = report.get("yield_gap_percent", 0)
+
+        m1.metric("Current Yield", f"{cur_yield} q/acre")
+        m2.metric("Target Yield", f"{tgt_min}–{tgt_max} q/acre", f"+{gap_pct:.0f}%")
+        fin = report.get("financial_impact", {})
+        m3.metric("Revenue/Acre Now", f"₹{fin.get('current_revenue_per_acre',0):,.0f}")
+        m4.metric("Expected Revenue/Acre", f"₹{fin.get('expected_revenue_per_acre',0):,.0f}",
+                  f"+₹{fin.get('net_gain_per_acre',0):,.0f}")
+
+        # Recommendations
+        recs = report.get("recommendations", [])
+        if recs:
+            st.markdown("### 📌 Top Recommendations")
+            priority_colors = {"High": "🔴", "Medium": "🟡", "Low": "🟢"}
+            category_icons = {
+                "Seeds": "🌱", "Fertilizer": "🧪", "Irrigation": "💧",
+                "Pest Management": "🐛", "Timing": "📅", "Other": "📌"
+            }
+            total_cost_min = 0
+            total_cost_max = 0
+            for i, rec in enumerate(recs, 1):
+                priority = rec.get("priority", "Medium")
+                category = rec.get("category", "Other")
+                icon = category_icons.get(category, "📌")
+                picon = priority_colors.get(priority, "🟡")
+                gain = rec.get("expected_yield_gain_percent", 0)
+                cost_label = rec.get("cost_estimate", "Medium")
+                cost_min = rec.get("cost_inr_min", 0)
+                cost_max = rec.get("cost_inr_max", 0)
+                cost_unit = rec.get("cost_unit", "per acre")
+                cost_breakup = rec.get("cost_breakup", "")
+                total_cost_min += cost_min
+                total_cost_max += cost_max
+
+                # Build cost display string
+                if cost_min and cost_max:
+                    cost_display = f"₹{cost_min:,.0f} – ₹{cost_max:,.0f} {cost_unit}"
+                elif cost_min:
+                    cost_display = f"₹{cost_min:,.0f} {cost_unit}"
+                else:
+                    cost_display = cost_label
+
+                with st.expander(
+                    f"{icon} {i}. {rec.get('title','Recommendation')}  |  "
+                    f"{picon} {priority} Priority  |  +{gain}% yield  |  💸 {cost_display}",
+                    expanded=(i <= 3)
+                ):
+                    rc1, rc2 = st.columns(2)
+                    with rc1:
+                        st.markdown(f"**Category:** {category}")
+                        st.markdown(f"**Current Practice:** {rec.get('current_practice','—')}")
+                        st.markdown(f"**Cost Level:** {cost_label}")
+                        if cost_min and cost_max:
+                            st.markdown(f"**Estimated Cost:** ₹{cost_min:,.0f} – ₹{cost_max:,.0f} *{cost_unit}*")
+                        if cost_breakup:
+                            st.caption(f"💡 {cost_breakup}")
+                    with rc2:
+                        st.markdown(f"**Recommended Action:**")
+                        st.info(rec.get("recommended_action", "—"))
+                        steps = rec.get("implementation_steps", [])
+                        if steps:
+                            st.markdown("**Steps:**")
+                            for s_idx, step in enumerate(steps, 1):
+                                st.markdown(f"{s_idx}. {step}")
+                    if st.button(f"💬 Ask chatbot about this", key=f"rec_chat_{i}"):
+                        st.session_state.pending_input = (
+                            f"For {crop_name} farming in Kerala: {rec.get('recommended_action','')}. "
+                            f"How do I implement this practically?"
+                        )
+                        st.rerun()
+
+            # Total investment summary banner
+            if total_cost_min or total_cost_max:
+                area_val = history_entry.get("area", 1)
+                net_gain_acre = fin.get("net_gain_per_acre", 0) if fin else 0
+                roi_pct = report.get("financial_impact", {}).get("roi_percent", 0)
+                total_inv_min = total_cost_min * area_val
+                total_inv_max = total_cost_max * area_val
+                st.markdown("---")
+                st.markdown("#### 💸 Total Investment Required for All Recommendations")
+                ti1, ti2, ti3 = st.columns(3)
+                ti1.metric(
+                    "Min Investment (full farm)",
+                    f"₹{total_inv_min:,.0f}",
+                    f"₹{total_cost_min:,.0f}/acre"
+                )
+                ti2.metric(
+                    "Max Investment (full farm)",
+                    f"₹{total_inv_max:,.0f}",
+                    f"₹{total_cost_max:,.0f}/acre"
+                )
+                if roi_pct:
+                    ti3.metric("Expected ROI", f"{roi_pct:.0f}%", "on total investment")
+                elif net_gain_acre and total_cost_max:
+                    calc_roi = (net_gain_acre * area_val / total_inv_max) * 100
+                    ti3.metric("Expected ROI", f"{calc_roi:.0f}%", "on total investment")
+                st.caption(
+                    f"Investment range: ₹{total_cost_min:,.0f} – ₹{total_cost_max:,.0f} per acre | "
+                    f"Expected net gain: ₹{net_gain_acre:,.0f}/acre | "
+                    f"Costs may vary by region and season."
+                )
+                st.markdown("---")
+
+        # Two-column: quick wins + best varieties
+        col_a, col_b = st.columns(2)
+        with col_a:
+            quick_wins = report.get("quick_wins", [])
+            if quick_wins:
+                st.markdown("### ⚡ Quick Wins")
+                for qw in quick_wins:
+                    st.success(f"✔ {qw}")
+
+        with col_b:
+            varieties = report.get("best_varieties", [])
+            if varieties:
+                st.markdown("### 🌾 Recommended Varieties")
+                for v in varieties:
+                    st.markdown(f"- **{v}**")
+
+        # Government schemes
+        schemes = report.get("government_schemes", [])
+        if schemes:
+            st.markdown("### 🏛️ Applicable Government Schemes")
+            for s in schemes:
+                sc1, sc2 = st.columns([4, 1])
+                with sc1:
+                    st.markdown(f"📜 {s}")
+                with sc2:
+                    if st.button("🔍 Details", key=f"scheme_{s[:20]}", use_container_width=True):
+                        st.session_state.pending_input = (
+                            f"Tell me about the government scheme '{s}' for {crop_name} farmers in Kerala. "
+                            f"How to apply, eligibility, and benefits?"
+                        )
+                        st.rerun()
+
+        # Financial summary
+        if fin:
+            st.markdown("### 💰 Financial Impact Summary")
+            area = history_entry.get("area", 1)
+            fa, fb, fc = st.columns(3)
+            fa.metric("Current Total Revenue", f"₹{fin.get('current_revenue_per_acre',0)*area:,.0f}")
+            fb.metric("Expected Total Revenue", f"₹{fin.get('expected_revenue_per_acre',0)*area:,.0f}")
+            fc.metric("Total Net Gain", f"₹{fin.get('total_gain_for_farm', fin.get('net_gain_per_acre',0)*area):,.0f}", "🎯")
+
+        # Ask chatbot button
+        st.markdown("---")
+        if st.button("💬 Send full report to AI chatbot for detailed advice", use_container_width=True):
+            top_recs = "; ".join([r.get("title","") for r in recs[:3]])
+            st.session_state.pending_input = (
+                f"I got a yield optimization report for {crop_name} in {st.session_state.yield_report.get('state','Kerala')}. "
+                f"Top recommendations are: {top_recs}. "
+                f"Can you give me a step-by-step action plan to implement these this season?"
+            )
+            st.rerun()
+
+    # ---- History Section ----
+    if len(st.session_state.yield_history) > 1:
+        st.markdown("---")
+        with st.expander("📜 Past Optimization Reports (this session)", expanded=False):
+            for idx, h in enumerate(st.session_state.yield_history[1:], 1):
+                h_report = h.get("data", {}).get("report", {})
+                h_fin = h_report.get("financial_impact", {})
+                st.markdown(
+                    f"**{idx}. {h['crop']}** — {h['district']} | "
+                    f"{h['current_yield']} q/acre → {h_report.get('target_yield_min',0)}–{h_report.get('target_yield_max',0)} q/acre | "
+                    f"+₹{h_fin.get('net_gain_per_acre',0):,.0f}/acre"
+                )
+
+# -------------------- Voice Assistant Tab --------------------
+with tab7:
+    render_voice_assistant()
