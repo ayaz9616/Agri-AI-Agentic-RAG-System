@@ -7,6 +7,8 @@ import json
 import pandas as pd
 import io  # <<< ADDED IMPORT
 import pickle
+import base64  # <<< ADDED FOR AUTOPLAY
+import hashlib  # <<< ADDED FOR CACHING
 # To be installed: pip install streamlit-webrtc st_audiorec pandas gtts
 import st_audiorec
 from datetime import datetime
@@ -23,7 +25,12 @@ st.set_page_config(page_title="Digital Krishi Officer", page_icon="🌾", layout
 load_dotenv()
 API_URL = "http://localhost:8000"
 MODEL_PATH = "models/"
-OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY", "") 
+OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY", "")
+
+# Audio cache directory for faster TTS
+AUDIO_CACHE_DIR = "audio_cache"
+if not os.path.exists(AUDIO_CACHE_DIR):
+    os.makedirs(AUDIO_CACHE_DIR) 
 # -------------------- Utility Functions --------------------
 CROP_SCHEDULES = {
     "Paddy-I (Kharif) - North Kerala": [
@@ -192,26 +199,123 @@ def load_crop_model():
         return None, None
     
     
-# <<< NEW FUNCTION START: Text-to-Speech conversion
-@st.cache_data(show_spinner="Generating audio...")
+# <<< NEW FUNCTION START: Text-to-Speech conversion with CACHING
+def smart_truncate_text(text: str, max_chars: int = 300) -> str:
+    """Smart truncation - keeps complete sentences"""
+    if len(text) <= max_chars:
+        return text
+    
+    # Try to split by sentences
+    sentences = text.replace('\n', '. ').split('.')
+    result = []
+    current_length = 0
+    
+    for sentence in sentences:
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        sentence_length = len(sentence) + 2  # +2 for ". "
+        if current_length + sentence_length > max_chars:
+            break
+        result.append(sentence)
+        current_length += sentence_length
+    
+    return '. '.join(result) + '.' if result else text[:max_chars]
+
+@st.cache_data(show_spinner="Generating audio...", ttl=3600)
 def text_to_speech(text: str, language: str) -> bytes:
-    """Converts text to speech using gTTS and returns audio bytes."""
+    """Cached text-to-speech conversion for faster responses"""
     lang_code_map = {
         "English": "en", "Malayalam": "ml", "Hindi": "hi",
+        "Tamil": "ta", "Telugu": "te",
         "Spanish": "es", "French": "fr", "German": "de",
         "Chinese": "zh-CN", "Arabic": "ar"
     }
     lang_code = lang_code_map.get(language, 'en')
 
     try:
-        tts = gTTS(text=text, lang=lang_code, tld="co.in", slow=False)
-        audio_fp = io.BytesIO()
-        tts.write_to_fp(audio_fp)
-        audio_fp.seek(0)
-        return audio_fp.read()
+        # Smart truncation for faster processing
+        truncated_text = smart_truncate_text(text, 300)
+        
+        # Create hash for caching
+        text_hash = hashlib.md5(f"{truncated_text}{lang_code}".encode()).hexdigest()
+        cache_file = os.path.join(AUDIO_CACHE_DIR, f"{text_hash}.mp3")
+        
+        # Check cache first (INSTANT if exists)
+        if os.path.exists(cache_file):
+            with open(cache_file, "rb") as f:
+                return f.read()
+        
+        # Generate new audio and cache it
+        tts = gTTS(text=truncated_text, lang=lang_code, tld="co.in", slow=False, lang_check=False)
+        tts.save(cache_file)
+        
+        with open(cache_file, "rb") as f:
+            return f.read()
+            
     except Exception as e:
         st.error(f"Failed to generate audio: {e}")
         return None
+
+def text_to_speech_autoplay(text: str, language: str):
+    """Cached autoplay TTS with faster performance (Alexa-like feature)"""
+    lang_code_map = {
+        "English": "en", "Malayalam": "ml", "Hindi": "hi",
+        "Tamil": "ta", "Telugu": "te",
+        "Spanish": "es", "French": "fr", "German": "de",
+        "Chinese": "zh-CN", "Arabic": "ar"
+    }
+    lang_code = lang_code_map.get(language, 'en')
+
+    try:
+        # Smart truncation for faster processing
+        truncated_text = smart_truncate_text(text, 300)
+        
+        # Create hash for caching
+        text_hash = hashlib.md5(f"{truncated_text}{lang_code}".encode()).hexdigest()
+        cache_file = os.path.join(AUDIO_CACHE_DIR, f"{text_hash}.mp3")
+        
+        # Check cache first (INSTANT if exists)
+        if os.path.exists(cache_file):
+            with open(cache_file, "rb") as f:
+                audio_bytes = f.read()
+            st.success("⚡ Using cached audio (instant!)")
+        else:
+            # Generate new audio and cache it
+            with st.spinner("🎤 Generating audio..."):
+                tts = gTTS(text=truncated_text, lang=lang_code, tld="co.in", slow=False, lang_check=False)
+                tts.save(cache_file)
+                
+                with open(cache_file, "rb") as f:
+                    audio_bytes = f.read()
+        
+        # Use base64 encoding for HTML audio with better autoplay
+        audio_b64 = base64.b64encode(audio_bytes).decode()
+        
+        # Create a persistent audio player with autoplay
+        audio_html = f"""
+        <div id="audio_container">
+            <p style="color: #1f77b4; font-weight: bold;">🔊 Playing response automatically...</p>
+            <audio controls autoplay style="width: 100%;">
+                <source src="data:audio/mp3;base64,{audio_b64}" type="audio/mp3">
+                Your browser does not support the audio element.
+            </audio>
+        </div>
+        <script>
+            // Ensure autoplay works
+            var audioElements = document.querySelectorAll('#audio_container audio');
+            if (audioElements.length > 0) {{
+                var lastAudio = audioElements[audioElements.length - 1];
+                lastAudio.play().catch(function(error) {{
+                    console.log("Autoplay prevented by browser:", error);
+                }});
+            }}
+        </script>
+        """
+        st.markdown(audio_html, unsafe_allow_html=True)
+        
+    except Exception as e:
+        st.error(f"Failed to generate autoplay audio: {e}")
 # <<< NEW FUNCTION END
 
 @st.cache_data(show_spinner=False)
@@ -326,6 +430,16 @@ if 'rainfall_val' not in st.session_state:
 if 'planner_result' not in st.session_state:
     st.session_state.planner_result = None
 
+# Voice mode tracking (Alexa-like feature)
+if 'voice_mode_active' not in st.session_state:
+    st.session_state.voice_mode_active = False
+if 'last_input_method' not in st.session_state:
+    st.session_state.last_input_method = 'text'
+if 'pending_audio_content' not in st.session_state:
+    st.session_state.pending_audio_content = None
+if 'pending_audio_language' not in st.session_state:
+    st.session_state.pending_audio_language = None
+
 if 'uploaded_files_data' not in st.session_state:
     st.session_state.uploaded_files_data = []
 
@@ -349,9 +463,43 @@ with st.sidebar:
 
     language = st.selectbox(
         "Response Language",
-        ["English", "Malayalam", "Hindi", "Spanish", "French", "German", "Chinese", "Arabic"],
+        ["English", "Malayalam", "Hindi", "Tamil", "Telugu", "Spanish", "French", "German", "Chinese", "Arabic"],
         index=0
     )
+    
+    # Voice language selector with native scripts
+    st.divider()
+    st.subheader("🎤 Voice Settings")
+    voice_language = st.selectbox(
+        "Voice Input Language / आवाज की भाषा",
+        options=["English", "Hindi", "Malayalam", "Tamil", "Telugu"],
+        format_func=lambda x: {
+            "English": "🇬🇧 English",
+            "Hindi": "🇮🇳 हिंदी (Hindi)",
+            "Malayalam": "🇮🇳 മലയാളം (Malayalam)",
+            "Tamil": "🇮🇳 தமிழ் (Tamil)",
+            "Telugu": "🇮🇳 తెలుగు (Telugu)"
+        }[x],
+        key="voice_language_selector"
+    )
+    
+    # Enable voice output option
+    enable_voice_output = st.checkbox(
+        "🔊 Enable voice responses / आवाज़ में जवाब सुनें",
+        value=False,
+        key="enable_voice_output"
+    )
+    
+    # Auto Voice Response (Alexa-like feature)
+    st.session_state.voice_mode_active = st.checkbox(
+        "🎙️ Auto Voice Response (Like Alexa)",
+        value=st.session_state.voice_mode_active,
+        help="Automatically speak responses when you use voice input - just like Alexa!",
+        key="auto_voice_checkbox"
+    )
+    
+    if st.session_state.voice_mode_active:
+        st.info("🤖 Voice Mode Active: Responses will be spoken automatically after voice queries!")
     
     st.divider()
     st.subheader("🌦️ Weather Data")
@@ -392,25 +540,30 @@ with st.sidebar:
     
     st.divider()
     st.subheader("🎤 Voice Input")
-    st.info("Record your question here.")
+    st.info(f"🗣️ Recording in: {voice_language}")
     audio_bytes = st_audiorec.st_audiorec()
 
     if audio_bytes:
         st.audio(audio_bytes, format="audio/wav")
-        if st.button("Send Voice Query", use_container_width=True, type="primary"):
+        if st.button("🎙️ Send Voice Query", use_container_width=True, type="primary"):
             files = {"file": ("voice_query.wav", audio_bytes, "audio/wav")}
-            params = {"language": language}
+            params = {"language": voice_language}
             try:
-                response = requests.post(f"{API_URL}/voice_query", files=files, data=params, timeout=60)
+                with st.spinner(f"Transcribing {voice_language}..."):
+                    response = requests.post(f"{API_URL}/voice_query", files=files, data=params, timeout=60)
                 if response.status_code == 200:
                     result = response.json()
                     transcription = result.get("transcription")
                     if transcription:
                         st.session_state.voice_input = transcription
-                        st.success("Voice query transcribed!")
+                        # Mark that voice input was used (for auto-response)
+                        st.session_state.last_input_method = 'voice'
+                        st.success(f"✅ Transcribed: {transcription[:100]}..." if len(transcription) > 100 else f"✅ Transcribed: {transcription}")
                         st.rerun()
                     else:
                         st.error("Failed to get transcription from response.")
+                else:
+                    st.error(f"Error {response.status_code}: {response.text}")
             except requests.exceptions.RequestException as e:
                 st.error(f"Could not connect to voice service: {e}")
 
@@ -460,6 +613,21 @@ with tab1:
         st.info("💬 Question loaded from Crop Planner. Press Enter or click to send!")
         st.session_state.switch_to_chat = False  # Clear the flag
     
+    # AUTO VOICE RESPONSE (Alexa-like) - Play AFTER messages are rendered
+    # This happens at the TOP so messages are in container BEFORE audio plays
+    if st.session_state.pending_audio_content and st.session_state.voice_mode_active:
+        try:
+            text_to_speech_autoplay(
+                st.session_state.pending_audio_content,
+                st.session_state.pending_audio_language
+            )
+        except Exception as e:
+            st.error(f"Auto TTS error: {e}")
+        finally:
+            # Clear the pending audio
+            st.session_state.pending_audio_content = None
+            st.session_state.pending_audio_language = None
+    
     chat_container = st.container(height=400)
 
     
@@ -477,13 +645,14 @@ with tab1:
                     # We create 5 columns to neatly space out all the buttons
                     col1, col2, col3, col4, col5 = st.columns([2, 1, 1, 2, 5])
                     
-                    # Column 1: Read Aloud Button
+                    # Column 1: Read Aloud Button (using voice output setting)
                     with col1:
-                        if st.button("🔊 Read", key=f"read_aloud_{idx}"):
+                        # Only show if voice output is enabled
+                        if enable_voice_output and st.button("🔊 Read", key=f"read_aloud_{idx}"):
                             audio_bytes = text_to_speech(content, language)
                             if audio_bytes:
                                 # Display the audio player right below the button
-                                st.audio(audio_bytes, format="audio/mp3")
+                                st.audio(audio_bytes, format="audio/mp3", autoplay=True)
 
                     # Column 2: Thumbs Up Button
                     with col2:
@@ -592,10 +761,14 @@ with tab1:
     user_input = None
     if 'voice_input' in st.session_state and st.session_state.voice_input:
         user_input = st.session_state.pop('voice_input')
+        # Voice input is already marked in voice query button handler
     elif 'pending_input' in st.session_state and st.session_state.pending_input:
         user_input = st.session_state.pop('pending_input')
+        st.session_state.last_input_method = 'text'  # Follow-up questions are text-based
     else:
         user_input = st.chat_input("Type your message here...")
+        if user_input:
+            st.session_state.last_input_method = 'text'
 
     if user_input:
         # Combine user input with file context if files were uploaded
@@ -636,9 +809,12 @@ with tab1:
         if ai_messages:
             for ai_msg in ai_messages:
                 with st.chat_message("assistant"):
-                    st.markdown(ai_msg.get('content', ''))
+                    content = ai_msg.get('content', '')
+                    st.markdown(content)
+                
                 st.session_state.message_history.append(ai_msg)
             
+            # Update thread list
             get_all_threads.clear()
             all_threads = get_all_threads()
             updated_threads = [st.session_state.thread_id]
@@ -646,6 +822,21 @@ with tab1:
                 if thread not in updated_threads:
                     updated_threads.append(thread)
             st.session_state.chat_threads = updated_threads
+            
+            # AUTO VOICE RESPONSE (Alexa-like feature)
+            # Store audio for playback AFTER rerun (so messages appear first)
+            should_autoplay = st.session_state.last_input_method == 'voice' and st.session_state.voice_mode_active
+            
+            if should_autoplay:
+                last_ai_content = ai_messages[-1].get('content', '')
+                if last_ai_content:
+                    # Store content to play AFTER messages are rendered
+                    st.session_state.pending_audio_content = last_ai_content
+                    st.session_state.pending_audio_language = language
+                # Reset input method
+                st.session_state.last_input_method = 'text'
+            
+            # Always rerun to show messages in container
             st.rerun()
 
 # -------------------- Disease Prediction Tab --------------------

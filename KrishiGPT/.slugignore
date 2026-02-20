@@ -1,0 +1,26 @@
+/model/*.keras
+# Keep DVC metadata so we can dvc pull at runtime
+!model/*.dvc
+!model/.gitignore
+
+# Bytecode and caches
+*.pyc
+__pycache__/
+*.pyo
+
+# VCS and local env files
+.git/
+.env
+*.log
+
+# Local virtual envs (never needed on Heroku)
+.venv/
+venv/
+ENV/
+
+# Large data/content not required at build time
+documents/
+chatbot.db
+
+# Experimental or local-only directories
+2.2.0/

@@ -6,19 +6,29 @@ import uuid, sqlite3, shutil, os
 import tempfile
 import json
 import traceback
+from typing import Optional
 import requests
-from datetime import date, datetime
+from datetime import date
 import speech_recognition as sr
-import base64
-from PIL import Image
-import io
 from dotenv import load_dotenv
+import subprocess
 from langchain_core.messages import HumanMessage, BaseMessage, AIMessage, SystemMessage
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 from langgraph.checkpoint.sqlite import SqliteSaver
-from langchain_huggingface import HuggingFaceEmbeddings
-from langchain_pinecone import PineconeVectorStore
+from langchain_openai import ChatOpenAI
+from langchain_openai import OpenAIEmbeddings
+# Pinecone VectorStore import compatibility across versions (optional)
+LC_PineconeVectorStore = None
+try:
+    from langchain_pinecone import PineconeVectorStore as LC_PineconeVectorStore
+except Exception:
+    try:
+        # Community split
+        from langchain_community.vectorstores import Pinecone as LC_PineconeVectorStore
+    except Exception:
+        LC_PineconeVectorStore = None
+# Note: Avoid importing langchain.chains utilities to keep compatibility across versions.
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from apscheduler.schedulers.background import BackgroundScheduler
 from contextlib import asynccontextmanager
@@ -26,43 +36,15 @@ from advisory_engine import run_advisory_check # Import your main function
 from pinecone import Pinecone
 from models.prediction import PredictionPipeline
 import logging
+import sqlite3
+from datetime import datetime
 from twilio.rest import Client
-
-# Import crop planner modules
-from crop_calendar_loader import list_available_crops, load_crop_calendar
-from plan_generator import (
-    generate_crop_plan, 
-    update_activity_status, 
-    reschedule_activity,
-    get_upcoming_activities,
-    calculate_total_cost
-)
-from notification_scheduler import (
-    schedule_activity_notifications,
-    cancel_activity_notifications,
-    get_notification_preferences
-)
-from weather_adjuster import check_weather_suitability, check_all_upcoming_activities
-
-# Import location-aware RAG pipeline
-from context_assembler import get_context_assembler
-from intent_classifier import QueryIntent
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 load_dotenv()
 
-# -------------------- Global Model Cache --------------------
-_disease_model_cache = None
 
-def get_disease_model():
-    """Lazy load and cache the disease prediction model"""
-    global _disease_model_cache
-    if _disease_model_cache is None:
-        logger.info("Loading disease prediction model (first time)...")
-        _disease_model_cache = PredictionPipeline(None)
-        logger.info("Disease prediction model loaded and cached")
-    return _disease_model_cache
 
 
 def send_sms_notification(phone_number: str, message: str):
@@ -92,108 +74,121 @@ def send_sms_notification(phone_number: str, message: str):
         logger.error(f"Failed to send SMS notification to {phone_number}: {e}")
         
         
+def ensure_models_available():
+    """
+    Ensure required model artifacts are present.
 
-# -------------------- RAG Setup (Lazy Loading) --------------------
-_embeddings_cache = None
-_retriever_cache = None
+    Strategy:
+    1) If files exist locally, do nothing.
+    2) If missing and MODEL8_URL is set, download directly.
+    3) Otherwise, attempt `dvc pull` if DVC is installed (backward compatibility).
+    """
+    try:
+        target_path = os.path.join("model", "model8.keras")
+        os.makedirs(os.path.dirname(target_path), exist_ok=True)
 
-def get_embeddings():
-    """Lazy load embeddings model only when needed"""
-    global _embeddings_cache
-    if _embeddings_cache is None:
-        logger.info("Loading HuggingFace embeddings model (first time)...")
-        model_name = os.getenv("HUGGINGFACE_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
-        _embeddings_cache = HuggingFaceEmbeddings(
-            model_name=model_name,
-            model_kwargs={'device': 'cpu'},
-            encode_kwargs={'normalize_embeddings': True}
-        )
-        logger.info(f"Embeddings model loaded: {model_name}")
-    return _embeddings_cache
+        if os.path.exists(target_path):
+            return
 
-def get_retriever():
-    """Lazy load retriever only when needed"""
-    global _retriever_cache
-    if _retriever_cache is None:
-        try:
-            logger.info("Initializing Pinecone retriever (first time)...")
-            pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
-            index_name = os.getenv("PINECONE_INDEX_NAME", "medical-chatbot")
-            
-            embeddings = get_embeddings()
-            
-            if index_name in pc.list_indexes().names():
-                index = pc.Index(index_name)
-                vector_store = PineconeVectorStore(
-                    index=index,
-                    embedding=embeddings,
-                    text_key="text"
-                )
-                _retriever_cache = vector_store.as_retriever(search_kwargs={"k": 3})
-                logger.info("Pinecone retriever initialized successfully")
+        # Try direct download first if URL provided
+        model_url = os.getenv("MODEL8_URL")
+        if model_url:
+            try:
+                logger.info(f"Downloading model from MODEL8_URL to {target_path}...")
+                with requests.get(model_url, stream=True, timeout=300) as r:
+                    r.raise_for_status()
+                    tmp_path = target_path + ".part"
+                    with open(tmp_path, "wb") as f:
+                        for chunk in r.iter_content(chunk_size=1024 * 1024):
+                            if chunk:
+                                f.write(chunk)
+                    os.replace(tmp_path, target_path)
+                logger.info("Model download completed.")
+                return
+            except Exception as de:
+                logger.error(f"Direct model download failed: {de}")
+
+        # Fallback: Try pulling via DVC if available
+        dvc_exe = shutil.which("dvc") if hasattr(shutil, "which") else None
+        if dvc_exe:
+            logger.info("Attempting 'dvc pull' to fetch model artifacts...")
+            completed = subprocess.run([dvc_exe, "pull"], capture_output=True, text=True, timeout=300)
+            if completed.returncode != 0:
+                logger.error(f"dvc pull failed: {completed.stderr}")
             else:
-                logger.warning(f"Pinecone index '{index_name}' not found. RAG features disabled.")
-                _retriever_cache = None
-        except Exception as e:
-            logger.error(f"Could not initialize Pinecone: {e}. RAG features disabled.")
-            _retriever_cache = None
-    return _retriever_cache
+                logger.info(f"dvc pull succeeded: {completed.stdout[:400]}...")
+        else:
+            logger.warning("Model file is missing and neither MODEL8_URL is set nor DVC is available.\n"
+                           "Provide MODEL8_URL as an env var or vendor the model file during build.")
+    except Exception as e:
+        logger.error(f"ensure_models_available failed: {e}")
 
-# Don't initialize at startup - will be lazy loaded
-retriever = None
 
-# -------------------- Location-Aware Context Assembler --------------------
-# Initialize context assembler for personalized, location-aware responses
-_context_assembler_cache = None
+# -------------------- RAG Setup --------------------
+try:
+    pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
+    index_name = os.getenv("PINECONE_INDEX_NAME", "medical-chatbot")
+    
+    oai_model = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
+    embeddings = OpenAIEmbeddings(model=oai_model)
+    embedding_dimension = len(embeddings.embed_query("test"))
+    logger.info(f"Using OpenAI embedding model: {oai_model} with dimension: {embedding_dimension}")
 
-def get_context_assembler_instance():
-    """Lazy load context assembler"""
-    global _context_assembler_cache
-    if _context_assembler_cache is None:
-        try:
-            logger.info("Initializing Location-Aware Context Assembler...")
-            pinecone_api_key = os.getenv("PINECONE_API_KEY")
-            pinecone_index = os.getenv("PINECONE_INDEX_NAME", "medical-chatbot")
-            
-            if pinecone_api_key:
-                _context_assembler_cache = get_context_assembler(
-                    pinecone_api_key=pinecone_api_key,
-                    pinecone_index=pinecone_index,
-                    db_path="checkpoints.db"
-                )
-                logger.info("Context Assembler initialized successfully")
-            else:
-                logger.warning("Pinecone API key not found. Context assembly disabled.")
-                _context_assembler_cache = None
-        except Exception as e:
-            logger.error(f"Could not initialize Context Assembler: {e}")
-            _context_assembler_cache = None
-    return _context_assembler_cache
+    if LC_PineconeVectorStore is None:
+        logger.warning("Pinecone vectorstore class not available. Install 'langchain-community' or 'langchain-pinecone'. RAG disabled.")
+        retriever = None
+    elif index_name in pc.list_indexes().names():
+        index = pc.Index(index_name)
+        index_stats = index.describe_index_stats()
+        if index_stats.get('dimension') != embedding_dimension:
+            logger.warning(f"Index dimension ({index_stats.get('dimension')}) doesn't match embedding dimension ({embedding_dimension})")
+        
+        # Create vector store with best-effort signature compatibility
+        def _make_store(idx, embed):
+            try:
+                return LC_PineconeVectorStore(index=idx, embedding=embed, text_key="text")
+            except TypeError:
+                try:
+                    return LC_PineconeVectorStore(index=idx, embedding_function=embed, text_key="text")
+                except TypeError:
+                    # Some very old versions accept (index, embedding)
+                    return LC_PineconeVectorStore(idx, embed)
 
-context_assembler = None  # Will be lazy loaded
+        vector_store = _make_store(index, embeddings)
+        retriever = vector_store.as_retriever(search_kwargs={"k": 3})
+    else:
+        logger.warning(f"Pinecone index '{index_name}' not found. RAG features will be disabled.")
+        retriever = None
+except Exception as e:
+    logger.error(f"Could not initialize Pinecone: {e}. RAG features will be disabled.")
+    retriever = None
 
 # -------------------- LLM Setup --------------------
-from langchain_groq import ChatGroq
-
-llm = ChatGroq(
-    api_key=os.getenv("GROQ_API_KEY"),
-    model="llama-3.3-70b-versatile",  # Faster model
-    temperature=0.7,
-)
+try:
+    from langchain_groq import ChatGroq
+    _groq_api_key = os.getenv("GROQ_API_KEY")
+    if not _groq_api_key:
+        raise RuntimeError("GROQ_API_KEY not configured")
+    llm = ChatGroq(
+        api_key=_groq_api_key,
+        model="openai/gpt-oss-120b",
+        temperature=0.7,
+    )
+except Exception as e:
+    logger.warning(f"Groq LLM unavailable at startup: {e}. Falling back to dummy LLM. Configure GROQ_API_KEY to enable.")
+    class _DummyLLM:
+        def invoke(self, messages):
+            return AIMessage(content="LLM temporarily unavailable. Please try again later.")
+    llm = _DummyLLM()
 
 # -------------------- LangGraph Setup --------------------
 class ChatState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
     # Keep track of language per-thread
-    language: str
-    # Track user ID for personalized context
-    user_id: Optional[str] 
+    language: str 
 
 def retrieve_context(query: str) -> str:
-    """Retrieve context using lazy-loaded retriever"""
-    retriever = get_retriever()
-    if retriever is None: 
-        return ""
+    if retriever is None: return ""
     try:
         docs = retriever.get_relevant_documents(query)
         return "\n\n".join([doc.page_content for doc in docs])
@@ -201,40 +196,9 @@ def retrieve_context(query: str) -> str:
         logger.error(f"Error retrieving context: {e}")
         return ""
 
-def generate_follow_up_questions(user_query: str, ai_response: str, language: str) -> List[str]:
-    """Generate 4 relevant follow-up questions based on the conversation"""
-    try:
-        prompt = f"""Based on this agricultural query and response, generate exactly 4 relevant follow-up questions that a farmer might ask.
-The questions should be practical, specific, and help the farmer learn more about the topic.
-
-User Query: {user_query}
-AI Response: {ai_response}
-
-Generate 4 follow-up questions in {language}. Format them as a numbered list (1., 2., 3., 4.). Keep each question concise (under 15 words)."""
-        
-        follow_up_response = llm.invoke([HumanMessage(content=prompt)])
-        questions_text = follow_up_response.content.strip()
-        
-        # Parse the numbered list
-        questions = []
-        for line in questions_text.split('\n'):
-            line = line.strip()
-            if line and (line[0].isdigit() or line.startswith('-') or line.startswith('•')):
-                # Remove numbering and clean up
-                question = line.split('.', 1)[-1].strip() if '.' in line else line[1:].strip()
-                if question and question not in questions:
-                    questions.append(question)
-        
-        # Ensure we have exactly 4 questions
-        return questions[:4] if len(questions) >= 4 else questions
-    except Exception as e:
-        logger.error(f"Error generating follow-up questions: {e}")
-        return []
-
 def chat_node(state: ChatState):
     messages = state['messages']
     language = state.get('language', 'English') # Default to English
-    user_id = state.get('user_id')  # Get user ID for personalized context
     
     # Get the last human message for context retrieval
     last_human_msg_content = ""
@@ -247,175 +211,25 @@ def chat_node(state: ChatState):
     # Prepare messages for the LLM
     llm_messages = list(messages)
 
+    # <<< CHANGE START: More robust system prompt management
     # Check if a system message is already present
     has_system_message = any(isinstance(m, SystemMessage) for m in llm_messages)
 
-    # If it's the start of the chat (no system message), add one with context
+    # If it's the start of the chat (no system message), add one.
     if not has_system_message:
-        # <<< LOCATION-AWARE AI PIPELINE >>>
-        # Use enhanced context assembly if user_id is available
-        if user_id:
-            try:
-                # Initialize context assembler if not already done
-                global context_assembler
-                if context_assembler is None:
-                    context_assembler = get_context_assembler_instance()
-                
-                # Assemble complete context with profile, stage, location, RAG
-                if context_assembler:
-                    logger.info(f"Using location-aware pipeline for user {user_id}")
-                    context_data = context_assembler.assemble_context(user_id, last_human_msg_content)
-                    
-                    # Use the enhanced prompt and add strict boundaries
-                    base_prompt = context_data['enhanced_prompt']
-                    
-                    # Add strict topic enforcement to location-aware prompt
-                    system_content = f"""{base_prompt}
+        context = retrieve_context(last_human_msg_content)
+        
+        context_prompt = f"Use the following context to answer: {context}" if context else ""
+        language_prompt = f"Your primary language for responding is {language}. Provide answers in {language} unless the user explicitly asks for another."
 
-**CRITICAL INSTRUCTIONS - TOPIC BOUNDARIES:**
-You are EXCLUSIVELY an agricultural assistant. You MUST reject any non-agriculture questions.
-
-If asked about entertainment, celebrities, sports, general knowledge, or other non-farming topics, respond:
-
-"I apologize, but I can only assist with agriculture and farming-related queries for Kerala farmers. This question is outside my expertise area.
-
-I'm here to help you with:
-🌾 Crop cultivation and management
-🐛 Disease and pest control
-💧 Irrigation and water management
-📊 Market prices and recommendations
-🌦️ Weather advisory for farming
-💰 Government agricultural schemes
-
-Please ask me anything related to farming!"
-
-Stay focused on agricultural assistance only."""
-                    
-                    # Log context quality for monitoring
-                    quality = context_data['context_quality']
-                    logger.info(
-                        f"Context quality - Profile: {quality['has_profile']}, "
-                        f"Stage: {quality['has_stage_info']}, "
-                        f"Location: {quality['has_location']}, "
-                        f"Docs: {quality['documents_retrieved']}, "
-                        f"Intent: {context_data['intent']['primary']} ({quality['intent_confidence']:.2f})"
-                    )
-                else:
-                    # Context assembler not available, fallback
-                    raise Exception("Context assembler not initialized")
-                
-            except Exception as e:
-                logger.error(f"Error in location-aware pipeline: {e}", exc_info=True)
-                # Fallback to basic retrieval
-                context = retrieve_context(last_human_msg_content)
-                system_content = f"""You are an agricultural advisory assistant EXCLUSIVELY for farmers in Kerala.
-
-**STRICT TOPIC BOUNDARIES:**
-You MUST ONLY answer questions about agriculture and farming.
-
-If asked about ANY non-agriculture topic (celebrities, movies, sports, etc.), respond:
-
-"I apologize, but I can only assist with agriculture and farming-related queries for Kerala farmers. This question is outside my expertise area.
-
-I'm here to help you with:
-🌾 Crop cultivation and management
-🐛 Disease and pest control
-💧 Irrigation and water management
-📊 Market prices and recommendations
-🌦️ Weather advisory for farming
-💰 Government agricultural schemes
-
-Please ask me anything related to farming!"
-
-Use the following context to provide accurate answers:
-
-{context}
-
-Be accurate, helpful, and provide practical, actionable advice."""
-        else:
-            # No user ID - use basic RAG retrieval
-            logger.info("Using basic RAG retrieval (no user_id provided)")
-            context = retrieve_context(last_human_msg_content)
-            
-            language_prompt = f"Your primary language for responding is {language}. Provide answers in {language} unless the user explicitly asks for another."
-
-            if context:
-                # We have relevant context from the knowledge base
-                system_content = f"""You are an agricultural advisory assistant EXCLUSIVELY for farmers in Kerala. {language_prompt}
-
-**STRICT TOPIC BOUNDARIES:**
-You MUST ONLY answer questions about:
-- Agriculture, farming, crops (cultivation, harvesting, seasons)
-- Plant diseases, pests, insects, weeds
-- Soil management, fertilizers, organic farming
-- Weather impact on farming
-- Irrigation, water management
-- Mandi prices, crop recommendations
-- Government agricultural schemes
-- Farm equipment, machinery
-- Kerala-specific farming practices
-
-**REJECTION PROTOCOL:**
-If the user asks about ANY topic outside agriculture (celebrities, movies, sports, general knowledge, politics unrelated to farming, technology not related to agriculture, etc.), respond EXACTLY as follows:
-
-"I apologize, but I can only assist with agriculture and farming-related queries for Kerala farmers. This question is outside my expertise area.
-
-I'm here to help you with:
-🌾 Crop cultivation and management
-🐛 Disease and pest control
-💧 Irrigation and water management
-📊 Market prices and recommendations
-🌦️ Weather advisory for farming
-💰 Government agricultural schemes
-
-Please ask me anything related to farming!"
-
-Use the following agricultural context to provide accurate answers:
-
-{context}
-
-Be accurate, helpful, and provide practical, actionable advice. Consider local Kerala conditions."""
-            else:
-                # No relevant context found - check if agriculture-related
-                system_content = f"""You are an agricultural advisory assistant EXCLUSIVELY for farmers in Kerala. {language_prompt}
-
-**STRICT TOPIC BOUNDARIES:**
-You MUST ONLY answer questions about:
-- Agriculture, farming, crops (cultivation, harvesting, seasons)
-- Plant diseases, pests, insects, weeds
-- Soil management, fertilizers, organic farming
-- Weather impact on farming
-- Irrigation, water management
-- Mandi prices, crop recommendations
-- Government agricultural schemes
-- Farm equipment, machinery
-- Kerala-specific farming practices
-
-**REJECTION PROTOCOL:**
-If the user asks about ANY topic outside agriculture (celebrities, movies, sports, general knowledge, politics unrelated to farming, technology not related to agriculture, etc.), respond EXACTLY as follows:
-
-"I apologize, but I can only assist with agriculture and farming-related queries for Kerala farmers. This question is outside my expertise area.
-
-I'm here to help you with:
-🌾 Crop cultivation and management
-🐛 Disease and pest control
-💧 Irrigation and water management
-📊 Market prices and recommendations
-🌦️ Weather advisory for farming
-💰 Government agricultural schemes
-
-Please ask me anything related to farming!"
-
-**IF AGRICULTURE-RELATED BUT NO SPECIFIC DATA:**
-Provide general agricultural knowledge and best practices for Kerala farmers.
-
-**IMPORTANT:** 
-- DO NOT answer questions about entertainment, celebrities, sports, general trivia, or any non-farming topics
-- Always redirect users back to agricultural assistance
-- Be polite but firm about your specialized role"""
+        system_content = f"""You are a helpful agricultural advisory assistant for farmers in Kerala. {language_prompt}
+Be accurate, helpful, and provide practical, actionable advice. Consider local Kerala conditions.
+If you don't know the answer, say so.
+{context_prompt}"""
         
         system_msg = SystemMessage(content=system_content.strip())
         llm_messages.insert(0, system_msg)
+    # <<< CHANGE END
 
     try:
         response = llm.invoke(llm_messages)
@@ -444,10 +258,7 @@ def create_db_and_tables():
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         phone_number TEXT NOT NULL UNIQUE,
         district TEXT NOT NULL,
-        primary_crop TEXT,
-        state TEXT DEFAULT 'Kerala',
-        latitude REAL,
-        longitude REAL
+        primary_crop TEXT
     );
     """)
     print("Table 'users' created or already exists.")
@@ -476,94 +287,6 @@ def create_db_and_tables():
     """)
     print("Table 'feedback' created or already exists.")
 
-    # Create user_crops table
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS user_crops (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id TEXT NOT NULL,
-        crop_id TEXT NOT NULL UNIQUE,
-        crop_name TEXT NOT NULL,
-        variety TEXT,
-        area_value REAL NOT NULL,
-        area_unit TEXT NOT NULL,
-        planting_date TEXT NOT NULL,
-        current_stage TEXT,
-        soil_type TEXT,
-        irrigation_type TEXT,
-        status TEXT DEFAULT 'active',
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    );
-    """)
-    print("Table 'user_crops' created or already exists.")
-
-    # Create crop_plans table
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS crop_plans (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plan_id TEXT NOT NULL UNIQUE,
-        user_id TEXT NOT NULL,
-        crop_id_ref TEXT NOT NULL,
-        plan_status TEXT DEFAULT 'active',
-        plan_created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        expected_harvest_date TEXT,
-        yield_prediction REAL,
-        FOREIGN KEY (crop_id_ref) REFERENCES user_crops(crop_id)
-    );
-    """)
-    print("Table 'crop_plans' created or already exists.")
-
-    # Create planned_activities table
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS planned_activities (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plan_id TEXT NOT NULL,
-        activity_id TEXT NOT NULL,
-        activity_name TEXT NOT NULL,
-        sequence_order INTEGER NOT NULL,
-        planned_date TEXT NOT NULL,
-        adjusted_date TEXT,
-        adjustment_reason TEXT,
-        status TEXT DEFAULT 'pending',
-        completed_date TEXT,
-        completion_notes TEXT,
-        weather_snapshot TEXT,
-        FOREIGN KEY (plan_id) REFERENCES crop_plans(plan_id)
-    );
-    """)
-    print("Table 'planned_activities' created or already exists.")
-
-    # Create notifications table
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS notifications (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        notification_id TEXT NOT NULL UNIQUE,
-        user_id TEXT NOT NULL,
-        plan_id TEXT NOT NULL,
-        activity_id TEXT NOT NULL,
-        notification_type TEXT NOT NULL,
-        scheduled_for TEXT NOT NULL,
-        sent_at TEXT,
-        status TEXT DEFAULT 'pending',
-        message_body TEXT,
-        priority TEXT DEFAULT 'medium',
-        FOREIGN KEY (plan_id) REFERENCES crop_plans(plan_id)
-    );
-    """)
-    print("Table 'notifications' created or already exists.")
-
-    # Create user_notification_preferences table
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS user_notification_preferences (
-        user_id TEXT PRIMARY KEY,
-        enabled INTEGER DEFAULT 1,
-        reminder_days_before_json TEXT DEFAULT '[3, 1]',
-        send_on_activity_day INTEGER DEFAULT 1,
-        notification_time TEXT DEFAULT '08:00',
-        language TEXT DEFAULT 'en'
-    );
-    """)
-    print("Table 'user_notification_preferences' created or already exists.")
-
     setup_conn.commit()
     setup_conn.close()
 create_db_and_tables()    
@@ -575,169 +298,20 @@ graph.add_edge("chat_node", END)
 chatbot = graph.compile(checkpointer=checkpointer)
 
 
-# -------------------- Proactive Weather Monitoring --------------------
-def daily_weather_check_for_plans():
-    """
-    Background job that runs daily to check weather conditions for upcoming activities
-    and adjust schedules if necessary.
-    """
-    logger.info("Starting daily weather check for crop plans...")
-    
-    try:
-        with conn:
-            cursor = conn.cursor()
-            
-            # Get all active plans with upcoming activities (next 7 days)
-            from datetime import date, timedelta
-            
-            today = date.today()
-            next_week = today + timedelta(days=7)
-            
-            cursor.execute(
-                """
-                SELECT DISTINCT pa.plan_id, cp.user_id, u.district, uc.crop_name
-                FROM planned_activities pa
-                JOIN crop_plans cp ON pa.plan_id = cp.plan_id
-                JOIN users u ON cp.user_id = u.phone_number
-                JOIN user_crops uc ON cp.crop_id_ref = uc.crop_id
-                WHERE cp.plan_status = 'active'
-                AND pa.status IN ('pending', 'in_progress')
-                AND date(COALESCE(pa.adjusted_date, pa.planned_date)) BETWEEN ? AND ?
-                """,
-                (today.isoformat(), next_week.isoformat())
-            )
-            
-            plans_to_check = cursor.fetchall()
-            logger.info(f"Found {len(plans_to_check)} plans with upcoming activities")
-            
-            adjustments_made = 0
-            notifications_sent = 0
-            
-            for plan_id, user_id, district, crop_name in plans_to_check:
-                # Get upcoming activities for this plan
-                cursor.execute(
-                    """
-                    SELECT activity_id, activity_name, planned_date, adjusted_date, status
-                    FROM planned_activities
-                    WHERE plan_id = ? AND status IN ('pending', 'in_progress')
-                    AND date(COALESCE(adjusted_date, planned_date)) BETWEEN ? AND ?
-                    ORDER BY sequence_order
-                    """,
-                    (plan_id, today.isoformat(), next_week.isoformat())
-                )
-                
-                activities = []
-                for row in cursor.fetchall():
-                    # Load full activity details from crop calendar
-                    calendar = load_crop_calendar(crop_name)
-                    if calendar:
-                        for act in calendar['activities']:
-                            if act['activity_id'] == row[0]:
-                                activities.append({
-                                    "activity_id": row[0],
-                                    "activity_name": row[1],
-                                    "planned_date": row[2],
-                                    "adjusted_date": row[3],
-                                    "status": row[4],
-                                    "weather_requirements": act.get('weather_requirements', {})
-                                })
-                                break
-                
-                # Check weather suitability
-                from weather_adjuster import check_all_upcoming_activities, generate_weather_alert_message
-                
-                results = check_all_upcoming_activities(activities, district, days_ahead=7)
-                
-                for result in results:
-                    suitability = result['suitability']
-                    
-                    if not suitability['suitable'] and suitability.get('suggested_date'):
-                        # Reschedule activity
-                        activity_id = result['activity_id']
-                        suggested_date = suitability['suggested_date']
-                        reason = suitability['reason']
-                        
-                        cursor.execute(
-                            """
-                            UPDATE planned_activities
-                            SET adjusted_date = ?, adjustment_reason = ?
-                            WHERE plan_id = ? AND activity_id = ?
-                            """,
-                            (suggested_date, reason, plan_id, activity_id)
-                        )
-                        
-                        adjustments_made += 1
-                        logger.info(f"Rescheduled activity {activity_id} to {suggested_date} due to: {reason}")
-                        
-                        # Cancel old notifications and reschedule
-                        cancel_activity_notifications(scheduler, plan_id, activity_id)
-                        
-                        # Get updated activity details
-                        for activity in activities:
-                            if activity['activity_id'] == activity_id:
-                                activity['adjusted_date'] = suggested_date
-                                
-                                # Get notification preferences
-                                preferences = get_notification_preferences(user_id)
-                                
-                                # Reschedule notifications
-                                schedule_activity_notifications(
-                                    scheduler,
-                                    plan_id,
-                                    user_id,
-                                    crop_name,
-                                    activity,
-                                    preferences
-                                )
-                                
-                                # Send immediate alert about rescheduling
-                                from notification_scheduler import send_sms, get_user_phone_number
-                                
-                                phone = get_user_phone_number(user_id)
-                                if phone:
-                                    alert_msg = generate_weather_alert_message(
-                                        result['activity_name'],
-                                        result['planned_date'],
-                                        suitability,
-                                        preferences.get('language', 'en')
-                                    )
-                                    send_sms(phone, alert_msg)
-                                    notifications_sent += 1
-                                
-                                break
-            
-            conn.commit()
-            
-            logger.info(
-                f"Weather check complete: {adjustments_made} adjustments made, "
-                f"{notifications_sent} alert notifications sent"
-            )
-    
-    except Exception as e:
-        logger.error(f"Error in daily weather check: {e}", exc_info=True)
-
-
 scheduler = BackgroundScheduler()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # --- Code to run on startup ---
     print("--- Initializing application ---")
     create_db_and_tables()
+    # Ensure DVC-tracked models are present (fetch from remote if configured)
+    try:
+        ensure_models_available()
+    except Exception as e:
+        logger.warning(f"Model availability check failed: {e}")
     
     # Schedule the job to run every day at 7:00 AM Kerala time (IST)
     # scheduler.add_job(run_advisory_check, 'cron', hour=19, minute=44, timezone='Asia/Kolkata')
-    
-    # Schedule daily weather check for crop plans at 6:00 AM IST
-    scheduler.add_job(
-        daily_weather_check_for_plans,
-        'cron',
-        hour=6,
-        minute=0,
-        timezone='Asia/Kolkata',
-        id='daily_weather_check'
-    )
-    logger.info("Scheduled daily weather check for crop plans at 6:00 AM IST")
-    
     scheduler.start()
     print("APScheduler started...")
     
@@ -758,6 +332,15 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
+# Lightweight health endpoint to verify the app boots on Heroku
+@app.get("/health")
+def health():
+    try:
+        return {"status": "ok", "time": datetime.utcnow().isoformat()}
+    except Exception:
+        # In case something odd happens, never fail health
+        return {"status": "ok"}
+
 # -------------------- Pydantic Models --------------------
 class MandiPrice(BaseModel):
     market: str
@@ -777,20 +360,11 @@ class NotificationRequest(BaseModel):
 class Message(BaseModel):
     role: str
     content: str
-    follow_up_questions: Optional[List[str]] = None
 
 class ChatRequest(BaseModel):
     thread_id: str  # Made thread_id mandatory for clarity
     messages: List[Message]
     language: str = "English"
-    user_id: Optional[str] = None
-
-class FileUploadResponse(BaseModel):
-    filename: str
-    file_type: str
-    extracted_text: str
-    preview: Optional[str] = None
-    user_id: Optional[str] = None  # Optional user ID for personalized responses
 
 class NewThreadResponse(BaseModel):
     thread_id: str
@@ -817,41 +391,6 @@ class FeedbackRequest(BaseModel):
 
 class EscalateRequest(BaseModel):
     thread_id: str
-
-# -------------------- Crop Planner Pydantic Models --------------------
-class CropInfo(BaseModel):
-    crop_name: str
-    variety: Optional[str] = None
-    area_value: float
-    area_unit: str  # hectares, acres, square_meters
-    planting_date: str  # YYYY-MM-DD
-    current_stage: str
-    last_activity_date: Optional[str] = None  # YYYY-MM-DD
-    soil_type: Optional[str] = None
-    irrigation_type: Optional[str] = None
-
-class CreateCropPlanRequest(BaseModel):
-    user_id: str  # phone_number
-    state: str
-    district: str
-    crops: List[CropInfo]
-    notification_preferences: Optional[dict] = None
-
-class UpdateActivityStatusRequest(BaseModel):
-    plan_id: str
-    activity_id: str
-    status: str  # completed, in_progress, skipped
-    completed_date: Optional[str] = None
-    completion_notes: Optional[str] = None
-
-class UpdateNotificationPreferencesRequest(BaseModel):
-    user_id: str
-    enabled: bool = True
-    reminder_days_before: List[int] = [3, 1]
-    send_on_activity_day: bool = True
-    notification_time: str = "08:00"  # HH:MM
-    language: str = "en"
-
 # -------------------- Utility Functions --------------------
 def generate_thread_id():
     return str(uuid.uuid4())
@@ -1059,110 +598,6 @@ def debug_schema():
         return {"error": str(e), "traceback": traceback.format_exc()}
 
 
-@app.post("/process-file-upload")
-async def process_file_upload(file: UploadFile = File(...)):
-    """
-    Process uploaded files (images, PDFs, documents) and extract text.
-    Supports: Images (JPG, PNG), PDF, TXT, CSV, DOCX
-    """
-    try:
-        # Read file content
-        content = await file.read()
-        filename = file.filename
-        file_extension = filename.split('.')[-1].lower() if '.' in filename else ''
-        
-        extracted_text = ""
-        preview = None
-        file_type = "unknown"
-        
-        # Process based on file type
-        if file_extension in ['jpg', 'jpeg', 'png', 'gif', 'bmp']:
-            file_type = "image"
-            # For images, we'll try to use OCR if pytesseract is available
-            try:
-                import pytesseract
-                image = Image.open(io.BytesIO(content))
-                # Perform OCR
-                extracted_text = pytesseract.image_to_string(image)
-                
-                # Create base64 preview (resize for efficiency)
-                image.thumbnail((300, 300))
-                buffered = io.BytesIO()
-                image.save(buffered, format="PNG")
-                preview = base64.b64encode(buffered.getvalue()).decode()
-            except ImportError:
-                # If OCR not available, just describe the image
-                extracted_text = f"[Image uploaded: {filename}. Image description: This appears to be an agricultural image. Please describe what you see in the image for better assistance.]"
-                logger.warning("pytesseract not installed. OCR unavailable.")
-            except Exception as ocr_error:
-                extracted_text = f"[Image uploaded: {filename}. Unable to extract text from image.]"
-                logger.error(f"OCR error: {ocr_error}")
-        
-        elif file_extension == 'pdf':
-            file_type = "pdf"
-            try:
-                import PyPDF2
-                pdf_reader = PyPDF2.PdfReader(io.BytesIO(content))
-                text_parts = []
-                for page in pdf_reader.pages:
-                    text_parts.append(page.extract_text())
-                extracted_text = "\n".join(text_parts)
-            except ImportError:
-                extracted_text = f"[PDF uploaded: {filename}. PDF processing library not available.]"
-                logger.warning("PyPDF2 not installed")
-            except Exception as pdf_error:
-                extracted_text = f"[PDF uploaded: {filename}. Unable to extract text from PDF.]"
-                logger.error(f"PDF error: {pdf_error}")
-        
-        elif file_extension == 'txt':
-            file_type = "text"
-            try:
-                extracted_text = content.decode('utf-8')
-            except:
-                extracted_text = content.decode('latin-1')
-        
-        elif file_extension == 'csv':
-            file_type = "csv"
-            try:
-                import pandas as pd
-                df = pd.read_csv(io.BytesIO(content))
-                extracted_text = f"CSV Data (first 10 rows):\n{df.head(10).to_string()}"
-            except:
-                extracted_text = content.decode('utf-8')
-        
-        elif file_extension in ['doc', 'docx']:
-            file_type = "document"
-            try:
-                import docx
-                doc = docx.Document(io.BytesIO(content))
-                text_parts = [paragraph.text for paragraph in doc.paragraphs]
-                extracted_text = "\n".join(text_parts)
-            except ImportError:
-                extracted_text = f"[Document uploaded: {filename}. Document processing library not available.]"
-                logger.warning("python-docx not installed")
-            except Exception as doc_error:
-                extracted_text = f"[Document uploaded: {filename}. Unable to extract text from document.]"
-                logger.error(f"Document error: {doc_error}")
-        
-        else:
-            extracted_text = f"[File uploaded: {filename}. Unsupported file type: {file_extension}]"
-        
-        # Limit text length to avoid token issues
-        if len(extracted_text) > 10000:
-            extracted_text = extracted_text[:10000] + "\n\n[Text truncated due to length...]"
-        
-        return FileUploadResponse(
-            filename=filename,
-            file_type=file_type,
-            extracted_text=extracted_text,
-            preview=preview
-        )
-    
-    except Exception as e:
-        logger.error(f"File upload processing error: {e}")
-        raise HTTPException(status_code=500, detail=f"Error processing file: {str(e)}")
-
-
 @app.post("/chat", response_model=List[Message])
 def chat_endpoint(request: ChatRequest):
     # <<< CHANGE START: This is the main fix.
@@ -1184,19 +619,15 @@ def chat_endpoint(request: ChatRequest):
     new_message_converted = HumanMessage(content=last_user_message.content)
     
     try:
-        # Invoke the chatbot with only the new message, language, and optional user_id
+        # Invoke the chatbot with only the new message and the language preference
         # The checkpointer will load the previous messages for this thread_id automatically
-        invoke_params = {
-            'messages': [new_message_converted],
-            'language': request.language
-        }
-        
-        # Add user_id if provided for location-aware context
-        if request.user_id:
-            invoke_params['user_id'] = request.user_id
-            logger.info(f"Processing chat for user: {request.user_id}")
-        
-        response = chatbot.invoke(invoke_params, config=CONFIG)
+        response = chatbot.invoke(
+            {
+                'messages': [new_message_converted],
+                'language': request.language
+            }, 
+            config=CONFIG
+        )
         
         # The graph's response contains the new AI message(s).
         # We find the last AIMessage, which is our reply.
@@ -1207,13 +638,6 @@ def chat_endpoint(request: ChatRequest):
                 break
         
         if ai_reply:
-            # Generate follow-up questions
-            follow_up_questions = generate_follow_up_questions(
-                last_user_message.content, 
-                ai_reply["content"], 
-                request.language
-            )
-            ai_reply["follow_up_questions"] = follow_up_questions
             return [ai_reply]
         else:
             raise HTTPException(status_code=500, detail="AI did not generate a response.")
@@ -1338,17 +762,10 @@ def get_processing_status():
         
         # Get chunk count from Pinecone if available
         processed_chunks = 0
-        retriever = get_retriever()
-        if retriever:
-            try:
-                pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
-                index_name = os.getenv("PINECONE_INDEX_NAME", "medical-chatbot")
-                if index_name in pc.list_indexes().names():
-                    index = pc.Index(index_name)
-                    stats = index.describe_index_stats()
-                    processed_chunks = stats.get('total_vector_count', 0)
-            except Exception as e:
-                logger.error(f"Error getting Pinecone stats: {e}")
+        if retriever and index_name in pc.list_indexes().names():
+            index = pc.Index(index_name)
+            stats = index.describe_index_stats()
+            processed_chunks = stats.get('total_vector_count', 0)
         
         return ProcessingStatusResponse(total_documents=total_docs, processed_chunks=processed_chunks)
     except Exception as e:
@@ -1359,15 +776,29 @@ def get_processing_status():
 
 @app.post("/api/predict-disease/")
 async def predict_disease(file: UploadFile = File(...)):
-    temp_file_path = None
     try:
+        # Ensure model exists at runtime (supports Heroku where model isn't in slug)
+        try:
+            ensure_models_available()
+        except Exception as _e:
+            logger.warning(f"Model availability check failed just before prediction: {_e}")
+
+        model_path = os.path.join("model", "model8.keras")
+        if not os.path.exists(model_path):
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "File not found: filepath=model/model8.keras. Set MODEL8_URL as a Heroku Config Var "
+                    "to a direct download link (e.g., GitHub Release/S3/Dropbox) so the server can fetch it."
+                ),
+            )
+
         temp_file_path = f"temp_{file.filename}"
         with open(temp_file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
-        # Use cached model (loads once, reuses for all predictions)
-        pipeline = get_disease_model()
-        result = pipeline.predict(temp_file_path)
+        pipeline = PredictionPipeline(temp_file_path)
+        result = pipeline.predict()
 
         os.remove(temp_file_path)
         
@@ -1375,19 +806,14 @@ async def predict_disease(file: UploadFile = File(...)):
         if result and isinstance(result, list) and "image" in result[0]:
             return {"prediction": result[0]["image"], "probabilities": result[0].get("probabilities")}
         else:
-            logger.error(f"Unexpected prediction result format: {result}")
             return {"error": "Prediction result in unexpected format."}
             
     except Exception as e:
-        logger.error(f"Prediction error: {type(e).__name__}: {str(e)}")
-        logger.error(f"Full traceback: {traceback.format_exc()}")
+        logger.error(f"Prediction error: {e}")
         # Clean up temp file in case of error
-        if temp_file_path and os.path.exists(temp_file_path):
-            try:
-                os.remove(temp_file_path)
-            except:
-                pass
-        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {str(e)}")
+        if 'temp_file_path' in locals() and os.path.exists(temp_file_path):
+            os.remove(temp_file_path)
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/log-feedback")
@@ -1431,694 +857,6 @@ def escalate_query(request: EscalateRequest):
         logger.error(f"Escalation error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-
-# ==================== CROP ACTIVITY PLANNER ENDPOINTS ====================
-
-@app.get("/available-crops/{state}")
-def get_available_crops(state: str):
-    """Get list of crops with JSON calendars for a state."""
-    try:
-        crops = list_available_crops(state)
-        return {"state": state, "crops": crops, "count": len(crops)}
-    except Exception as e:
-        logger.error(f"Error fetching available crops: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/reminder-suggestions/{user_id}")
-def get_reminder_suggestions(user_id: str, days_ahead: int = 7):
-    """
-    Get intelligent reminder suggestions for a user based on their active crops.
-    
-    Args:
-        user_id: User phone number
-        days_ahead: Number of days to look ahead for activities (default: 7)
-    """
-    try:
-        from reminder_analyzer import get_reminder_analyzer
-        from crop_stage_calculator import get_stage_calculator
-        from profile_context_manager import get_profile_manager
-        
-        profile_manager = get_profile_manager()
-        stage_calculator = get_stage_calculator()
-        reminder_analyzer = get_reminder_analyzer()
-        
-        # Get user profile
-        profile = profile_manager.get_farmer_profile(user_id)
-        if not profile or not profile.get('active_crops'):
-            return {"reminders": [], "message": "No active crops found for user"}
-        
-        all_suggestions = []
-        
-        # Get reminders for each active crop
-        for crop in profile['active_crops']:
-            crop_name = crop.get('crop_name')
-            planting_date = crop.get('planting_date')
-            
-            if not planting_date:
-                continue
-            
-            # Get upcoming activities
-            upcoming = stage_calculator.get_upcoming_activities(
-                crop_name, 
-                planting_date, 
-                days_ahead=days_ahead
-            )
-            
-            # Generate suggestions
-            crop_suggestions = []
-            for activity in upcoming:
-                crop_suggestions.append({
-                    "type": "scheduled_activity",
-                    "crop": crop_name,
-                    "activity": activity['activity_name'],
-                    "date": activity['date'],
-                    "days_until": activity['days_until'],
-                    "is_critical": activity.get('is_critical', False),
-                    "description": activity.get('description', '')
-                })
-            
-            all_suggestions.extend(crop_suggestions)
-        
-        # Sort by days_until
-        all_suggestions.sort(key=lambda x: x.get('days_until', 999))
-        
-        return {
-            "user_id": user_id,
-            "reminders": all_suggestions,
-            "count": len(all_suggestions),
-            "days_ahead": days_ahead
-        }
-    
-    except Exception as e:
-        logger.error(f"Error getting reminder suggestions: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/create-crop-plan")
-def create_crop_plan(request: CreateCropPlanRequest):
-    """
-    Create complete crop activity plans for user's crops with scheduled notifications.
-    """
-    try:
-        plans = []
-        
-        for crop_info in request.crops:
-            # Generate plan for each crop
-            plan = generate_crop_plan(
-                user_id=request.user_id,
-                crop_name=crop_info.crop_name,
-                area_value=crop_info.area_value,
-                area_unit=crop_info.area_unit,
-                planting_date=crop_info.planting_date,
-                current_stage=crop_info.current_stage,
-                last_activity_date=crop_info.last_activity_date,
-                variety=crop_info.variety,
-                soil_type=crop_info.soil_type,
-                irrigation_type=crop_info.irrigation_type
-            )
-            
-            if not plan:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Failed to generate plan for {crop_info.crop_name}"
-                )
-            
-            # Save to database
-            with conn:
-                cursor = conn.cursor()
-                
-                # Insert into user_crops
-                cursor.execute(
-                    """
-                    INSERT OR REPLACE INTO user_crops 
-                    (user_id, crop_id, crop_name, variety, area_value, area_unit, 
-                     planting_date, current_stage, soil_type, irrigation_type, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
-                    """,
-                    (request.user_id, plan['crop_id'], crop_info.crop_name, 
-                     crop_info.variety, crop_info.area_value, crop_info.area_unit,
-                     crop_info.planting_date, crop_info.current_stage,
-                     crop_info.soil_type, crop_info.irrigation_type)
-                )
-                
-                # Insert into crop_plans
-                cursor.execute(
-                    """
-                    INSERT INTO crop_plans 
-                    (plan_id, user_id, crop_id_ref, plan_status, expected_harvest_date, yield_prediction)
-                    VALUES (?, ?, ?, 'active', ?, ?)
-                    """,
-                    (plan['plan_id'], request.user_id, plan['crop_id'],
-                     plan['expected_harvest_date'], plan['yield_prediction']['confidence'])
-                )
-                
-                # Insert planned activities
-                for activity in plan['planned_activities']:
-                    cursor.execute(
-                        """
-                        INSERT INTO planned_activities 
-                        (plan_id, activity_id, activity_name, sequence_order, 
-                         planned_date, adjusted_date, adjustment_reason, status, 
-                         completed_date, completion_notes, weather_snapshot)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (plan['plan_id'], activity['activity_id'], activity['activity_name'],
-                         activity['sequence_order'], activity['planned_date'],
-                         activity['adjusted_date'], activity['adjustment_reason'],
-                         activity['status'], activity['completed_date'],
-                         activity['completion_notes'], activity['weather_snapshot'])
-                    )
-                
-                conn.commit()
-            
-            # Schedule notifications for pending activities
-            preferences = request.notification_preferences or get_notification_preferences(request.user_id)
-            
-            for activity in plan['planned_activities']:
-                if activity['status'] in ['pending', 'in_progress']:
-                    schedule_activity_notifications(
-                        scheduler,
-                        plan['plan_id'],
-                        request.user_id,
-                        crop_info.crop_name,
-                        activity,
-                        preferences
-                    )
-            
-            # Calculate cost
-            cost_info = calculate_total_cost(plan)
-            plan['cost_breakdown'] = cost_info
-            
-            plans.append(plan)
-        
-        logger.info(f"Created {len(plans)} crop plans for user {request.user_id}")
-        
-        return {
-            "status": "success",
-            "plans": plans,
-            "message": f"Successfully created {len(plans)} crop plan(s)"
-        }
-    
-    except Exception as e:
-        logger.error(f"Error creating crop plan: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/get-crop-plan/{user_id}")
-def get_crop_plan(user_id: str):
-    """Retrieve all active crop plans for a user."""
-    try:
-        with conn:
-            cursor = conn.cursor()
-            
-            # Get all active plans
-            cursor.execute(
-                """
-                SELECT plan_id, crop_id_ref, plan_status, plan_created_at, 
-                       expected_harvest_date, yield_prediction
-                FROM crop_plans
-                WHERE user_id = ? AND plan_status = 'active'
-                ORDER BY plan_created_at DESC
-                """,
-                (user_id,)
-            )
-            
-            plan_rows = cursor.fetchall()
-            
-            if not plan_rows:
-                return {"status": "success", "plans": [], "count": 0}
-            
-            plans = []
-            
-            for plan_row in plan_rows:
-                plan_id, crop_id_ref, status, created_at, harvest_date, yield_pred = plan_row
-                
-                # Get crop info
-                cursor.execute(
-                    """
-                    SELECT crop_name, variety, area_value, area_unit, planting_date, 
-                           current_stage, soil_type, irrigation_type
-                    FROM user_crops
-                    WHERE crop_id = ?
-                    """,
-                    (crop_id_ref,)
-                )
-                
-                crop_row = cursor.fetchone()
-                if not crop_row:
-                    continue
-                
-                crop_name, variety, area_value, area_unit, planting_date, current_stage, soil_type, irrigation_type = crop_row
-                
-                # Get activities
-                cursor.execute(
-                    """
-                    SELECT activity_id, activity_name, sequence_order, planned_date, 
-                           adjusted_date, adjustment_reason, status, completed_date, 
-                           completion_notes
-                    FROM planned_activities
-                    WHERE plan_id = ?
-                    ORDER BY sequence_order
-                    """,
-                    (plan_id,)
-                )
-                
-                activity_rows = cursor.fetchall()
-                activities = []
-                
-                for act_row in activity_rows:
-                    activities.append({
-                        "activity_id": act_row[0],
-                        "activity_name": act_row[1],
-                        "sequence_order": act_row[2],
-                        "planned_date": act_row[3],
-                        "adjusted_date": act_row[4],
-                        "adjustment_reason": act_row[5],
-                        "status": act_row[6],
-                        "completed_date": act_row[7],
-                        "completion_notes": act_row[8]
-                    })
-                
-                # Calculate progress
-                total = len(activities)
-                completed = sum(1 for a in activities if a['status'] == 'completed')
-                
-                # Find next activity
-                next_activity = None
-                for activity in activities:
-                    if activity['status'] in ['pending', 'in_progress']:
-                        next_activity = {
-                            "activity_name": activity['activity_name'],
-                            "planned_date": activity.get('adjusted_date') or activity['planned_date'],
-                            "sequence_order": activity['sequence_order']
-                        }
-                        break
-                
-                plans.append({
-                    "plan_id": plan_id,
-                    "crop_id": crop_id_ref,
-                    "crop_name": crop_name,
-                    "variety": variety,
-                    "area": {"value": area_value, "unit": area_unit},
-                    "planting_date": planting_date,
-                    "current_stage": current_stage,
-                    "plan_created_at": created_at,
-                    "plan_status": status,
-                    "expected_harvest_date": harvest_date,
-                    "activities": activities,
-                    "progress": {
-                        "total_activities": total,
-                        "completed_activities": completed,
-                        "completion_percentage": round((completed / total * 100), 2) if total > 0 else 0
-                    },
-                    "next_activity": next_activity,
-                    "metadata": {
-                        "soil_type": soil_type,
-                        "irrigation_type": irrigation_type
-                    }
-                })
-            
-            return {"status": "success", "plans": plans, "count": len(plans)}
-    
-    except Exception as e:
-        logger.error(f"Error retrieving crop plans: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/update-activity-status")
-def update_activity_status_endpoint(request: UpdateActivityStatusRequest):
-    """Mark an activity as completed, in progress, or skipped."""
-    try:
-        with conn:
-            cursor = conn.cursor()
-            
-            # Update activity status
-            cursor.execute(
-                """
-                UPDATE planned_activities
-                SET status = ?, completed_date = ?, completion_notes = ?
-                WHERE plan_id = ? AND activity_id = ?
-                """,
-                (request.status, request.completed_date, request.completion_notes,
-                 request.plan_id, request.activity_id)
-            )
-            
-            if cursor.rowcount == 0:
-                raise HTTPException(status_code=404, detail="Activity not found")
-            
-            conn.commit()
-        
-        # Cancel pending notifications for this activity if completed
-        if request.status == "completed":
-            cancel_activity_notifications(scheduler, request.plan_id, request.activity_id)
-        
-        logger.info(f"Updated activity {request.activity_id} status to {request.status}")
-        
-        return {
-            "status": "success",
-            "message": f"Activity status updated to {request.status}"
-        }
-    
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error updating activity status: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.put("/update-notification-preferences")
-def update_notification_preferences(request: UpdateNotificationPreferencesRequest):
-    """Update user's notification preferences."""
-    try:
-        with conn:
-            cursor = conn.cursor()
-            
-            import json
-            reminder_days_json = json.dumps(request.reminder_days_before)
-            
-            cursor.execute(
-                """
-                INSERT OR REPLACE INTO user_notification_preferences
-                (user_id, enabled, reminder_days_before_json, send_on_activity_day, 
-                 notification_time, language)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (request.user_id, int(request.enabled), reminder_days_json,
-                 int(request.send_on_activity_day), request.notification_time, request.language)
-            )
-            
-            conn.commit()
-        
-        logger.info(f"Updated notification preferences for user {request.user_id}")
-        
-        return {
-            "status": "success",
-            "message": "Notification preferences updated successfully"
-        }
-    
-    except Exception as e:
-        logger.error(f"Error updating notification preferences: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.delete("/cancel-plan/{plan_id}")
-def cancel_plan(plan_id: str):
-    """Cancel (soft delete) a crop plan and its pending notifications."""
-    try:
-        with conn:
-            cursor = conn.cursor()
-            
-            # Update plan status to abandoned
-            cursor.execute(
-                "UPDATE crop_plans SET plan_status = 'abandoned' WHERE plan_id = ?",
-                (plan_id,)
-            )
-            
-            if cursor.rowcount == 0:
-                raise HTTPException(status_code=404, detail="Plan not found")
-            
-            # Get all activities for this plan
-            cursor.execute(
-                "SELECT activity_id FROM planned_activities WHERE plan_id = ?",
-                (plan_id,)
-            )
-            
-            activities = cursor.fetchall()
-            
-            conn.commit()
-        
-        # Cancel all pending notifications
-        total_cancelled = 0
-        for (activity_id,) in activities:
-            total_cancelled += cancel_activity_notifications(scheduler, plan_id, activity_id)
-        
-        logger.info(f"Cancelled plan {plan_id} and {total_cancelled} notifications")
-        
-        return {
-            "status": "success",
-            "message": f"Plan cancelled successfully. {total_cancelled} notifications removed."
-        }
-    
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error cancelling plan: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/check-weather-suitability/{plan_id}")
-def check_weather_suitability_endpoint(plan_id: str, days_ahead: int = 7):
-    """Check weather suitability for upcoming activities in a plan."""
-    try:
-        with conn:
-            cursor = conn.cursor()
-            
-            # Get plan and user info
-            cursor.execute(
-                """
-                SELECT cp.user_id, uc.crop_name
-                FROM crop_plans cp
-                JOIN user_crops uc ON cp.crop_id_ref = uc.crop_id
-                WHERE cp.plan_id = ?
-                """,
-                (plan_id,)
-            )
-            
-            plan_row = cursor.fetchone()
-            if not plan_row:
-                raise HTTPException(status_code=404, detail="Plan not found")
-            
-            user_id, crop_name = plan_row
-            
-            # Get user's district
-            cursor.execute("SELECT district FROM users WHERE phone_number = ?", (user_id,))
-            user_row = cursor.fetchone()
-            
-            if not user_row:
-                raise HTTPException(status_code=404, detail="User not found")
-            
-            district = user_row[0]
-            
-            # Get upcoming activities
-            cursor.execute(
-                """
-                SELECT activity_id, activity_name, planned_date, adjusted_date, status
-                FROM planned_activities
-                WHERE plan_id = ? AND status IN ('pending', 'in_progress')
-                ORDER BY sequence_order
-                """,
-                (plan_id,)
-            )
-            
-            activities = []
-            for row in cursor.fetchall():
-                # Load full activity details from crop calendar
-                calendar = load_crop_calendar(crop_name)
-                if calendar:
-                    for act in calendar['activities']:
-                        if act['activity_id'] == row[0]:
-                            activities.append({
-                                "activity_id": row[0],
-                                "activity_name": row[1],
-                                "planned_date": row[2],
-                                "adjusted_date": row[3],
-                                "status": row[4],
-                                "weather_requirements": act.get('weather_requirements', {})
-                            })
-                            break
-        
-        # Check weather suitability
-        results = check_all_upcoming_activities(activities, district, days_ahead)
-        
-        return {
-            "status": "success",
-            "plan_id": plan_id,
-            "district": district,
-            "results": results
-        }
-    
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error checking weather suitability: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/plan-analytics/{plan_id}")
-def get_plan_analytics(plan_id: str):
-    """Get detailed analytics and progress metrics for a crop plan."""
-    try:
-        with conn:
-            cursor = conn.cursor()
-            
-            # Get plan details
-            cursor.execute(
-                """
-                SELECT cp.user_id, cp.crop_id_ref, cp.plan_created_at, cp.expected_harvest_date,
-                       uc.crop_name, uc.area_value, uc.area_unit, uc.planting_date
-                FROM crop_plans cp
-                JOIN user_crops uc ON cp.crop_id_ref = uc.crop_id
-                WHERE cp.plan_id = ?
-                """,
-                (plan_id,)
-            )
-            
-            plan_row = cursor.fetchone()
-            if not plan_row:
-                raise HTTPException(status_code=404, detail="Plan not found")
-            
-            user_id, crop_id, created_at, harvest_date, crop_name, area_value, area_unit, planting_date = plan_row
-            
-            # Get all activities
-            cursor.execute(
-                """
-                SELECT activity_id, activity_name, sequence_order, planned_date, adjusted_date,
-                       status, completed_date
-                FROM planned_activities
-                WHERE plan_id = ?
-                ORDER BY sequence_order
-                """,
-                (plan_id,)
-            )
-            
-            activities = cursor.fetchall()
-            total_activities = len(activities)
-            
-            # Calculate metrics
-            completed_activities = sum(1 for a in activities if a[5] == 'completed')
-            pending_activities = sum(1 for a in activities if a[5] == 'pending')
-            in_progress_activities = sum(1 for a in activities if a[5] == 'in_progress')
-            delayed_activities = sum(1 for a in activities if a[5] == 'delayed')
-            
-            completion_percentage = round((completed_activities / total_activities * 100), 2) if total_activities > 0 else 0
-            
-            # Calculate on-time completion rate
-            on_time_completed = 0
-            for activity in activities:
-                if activity[5] == 'completed':
-                    completed_date = activity[6]
-                    planned_date = activity[4] or activity[3]  # adjusted or planned
-                    
-                    if completed_date and planned_date:
-                        from datetime import datetime
-                        completed_dt = datetime.strptime(completed_date, "%Y-%m-%d")
-                        planned_dt = datetime.strptime(planned_date, "%Y-%m-%d")
-                        
-                        # Consider on-time if completed within 3 days of planned date
-                        if abs((completed_dt - planned_dt).days) <= 3:
-                            on_time_completed += 1
-            
-            on_time_rate = round((on_time_completed / completed_activities * 100), 2) if completed_activities > 0 else 100
-            
-            # Calculate days since planting
-            from datetime import datetime
-            planting_dt = datetime.strptime(planting_date, "%Y-%m-%d")
-            days_since_planting = (datetime.now() - planting_dt).days
-            
-            # Calculate days until harvest
-            harvest_dt = datetime.strptime(harvest_date, "%Y-%m-%d")
-            days_until_harvest = (harvest_dt - datetime.now()).days
-            
-            # Load crop calendar for cost calculation
-            calendar = load_crop_calendar(crop_name)
-            total_estimated_cost = 0
-            completed_cost = 0
-            
-            # Convert area to hectares
-            if area_unit == "hectares":
-                area_ha = area_value
-            elif area_unit == "acres":
-                area_ha = area_value * 0.4047
-            else:  # square_meters
-                area_ha = area_value / 10000
-            
-            if calendar:
-                for activity in activities:
-                    activity_id = activity[0]
-                    status = activity[5]
-                    
-                    # Find cost in calendar
-                    for cal_act in calendar['activities']:
-                        if cal_act['activity_id'] == activity_id:
-                            cost_per_ha = cal_act.get('cost_estimate_per_hectare', 0)
-                            activity_cost = cost_per_ha * area_ha
-                            total_estimated_cost += activity_cost
-                            
-                            if status == 'completed':
-                                completed_cost += activity_cost
-                            break
-            
-            pending_cost = total_estimated_cost - completed_cost
-            
-            # Calculate critical activities status
-            critical_activities = []
-            if calendar:
-                for activity in activities:
-                    activity_id = activity[0]
-                    activity_name = activity[1]
-                    status = activity[5]
-                    
-                    for cal_act in calendar['activities']:
-                        if cal_act['activity_id'] == activity_id and cal_act.get('critical', False):
-                            critical_activities.append({
-                                "activity_name": activity_name,
-                                "status": status,
-                                "critical": True
-                            })
-                            break
-            
-            critical_completed = sum(1 for a in critical_activities if a['status'] == 'completed')
-            critical_total = len(critical_activities)
-            
-            # Build analytics response
-            analytics = {
-                "plan_id": plan_id,
-                "crop_name": crop_name,
-                "planting_date": planting_date,
-                "expected_harvest_date": harvest_date,
-                "days_since_planting": days_since_planting,
-                "days_until_harvest": days_until_harvest,
-                "area": {
-                    "value": area_value,
-                    "unit": area_unit,
-                    "hectares": round(area_ha, 2)
-                },
-                "progress": {
-                    "total_activities": total_activities,
-                    "completed_activities": completed_activities,
-                    "pending_activities": pending_activities,
-                    "in_progress_activities": in_progress_activities,
-                    "delayed_activities": delayed_activities,
-                    "completion_percentage": completion_percentage,
-                    "on_time_completion_rate": on_time_rate
-                },
-                "critical_activities": {
-                    "total": critical_total,
-                    "completed": critical_completed,
-                    "completion_rate": round((critical_completed / critical_total * 100), 2) if critical_total > 0 else 0
-                },
-                "cost_analysis": {
-                    "total_estimated_cost": round(total_estimated_cost, 2),
-                    "completed_cost": round(completed_cost, 2),
-                    "pending_cost": round(pending_cost, 2),
-                    "currency": "INR"
-                },
-                "health_score": {
-                    "score": round((completion_percentage * 0.4 + on_time_rate * 0.6), 2),
-                    "rating": "Excellent" if completion_percentage > 80 and on_time_rate > 80 else
-                             "Good" if completion_percentage > 60 and on_time_rate > 60 else
-                             "Fair" if completion_percentage > 40 else "Needs Attention"
-                }
-            }
-            
-            return {"status": "success", "analytics": analytics}
-    
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error fetching plan analytics: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
 
 
 if __name__ == "__main__":
