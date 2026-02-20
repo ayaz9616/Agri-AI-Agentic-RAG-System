@@ -9,6 +9,7 @@ import userRoutes from './routes/users.js';
 import chatRoutes from './routes/chat.js';
 import cropRoutes from './routes/crops.js';
 import profileRoutes from './routes/profile.js';
+import aiRoutes from './routes/ai.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 dotenv.config();
@@ -33,6 +34,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/crops', cropRoutes);
 app.use('/api/profile', profileRoutes);
+app.use('/api/ai', aiRoutes);
 
 app.use(errorHandler);
 

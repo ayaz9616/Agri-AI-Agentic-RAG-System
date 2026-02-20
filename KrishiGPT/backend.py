@@ -1025,6 +1025,55 @@ def get_yield_history(user_id: str, limit: int = 5):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.post("/detect-soil")
+async def detect_soil(image: UploadFile = File(...)):
+    """Detect soil type from uploaded image using Groq Vision (Llama 4 Scout)."""
+    groq_api_key = os.getenv("GROQ_API_KEY")
+    if not groq_api_key:
+        raise HTTPException(status_code=500, detail="GROQ_API_KEY not configured")
+    
+    try:
+        # Read image
+        img_bytes = await image.read()
+        b64_image = base64.b64encode(img_bytes).decode("utf-8")
+        
+        # Determine MIME type
+        mime = "image/png" if image.filename.lower().endswith(".png") else "image/jpeg"
+        
+        # Call Groq Vision API
+        groq_client = GroqClient(api_key=groq_api_key)
+        response = groq_client.chat.completions.create(
+            model="meta-llama/llama-4-scout-17b-16e-instruct",
+            messages=[{
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_image}"}},
+                    {"type": "text", "text": (
+                        "You are an expert agricultural soil analyst for India. "
+                        "Analyze this soil image and identify the soil type. "
+                        "Return ONLY this exact format:\n"
+                        "SOIL_TYPE | CONFIDENCE% | ONE_LINE_REASON\n"
+                        "SOIL_TYPE must be one of: Sandy, Clay, Loamy, Laterite, Red Soil, Black Soil, Alluvial"
+                    )}
+                ]
+            }],
+            max_tokens=120
+        )
+        
+        result = response.choices[0].message.content.strip()
+        parts = [p.strip() for p in result.split("|")]
+        
+        return {
+            "soilType": parts[0] if parts else "Loamy",
+            "confidence": parts[1] if len(parts) > 1 else "N/A",
+            "reason": parts[2] if len(parts) > 2 else "Analysis complete"
+        }
+        
+    except Exception as e:
+        logger.error(f"Soil detection error: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to detect soil type: {str(e)}")
+
+
 @app.get("/mandi-prices", response_model=MandiPriceResponse)
 def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: Optional[str] = None):
     """

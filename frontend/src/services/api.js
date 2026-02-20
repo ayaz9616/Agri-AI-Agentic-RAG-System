@@ -81,6 +81,16 @@ export const pythonAPI_endpoints = {
   cancelPlan: (planId) => pythonAPI.delete(`/cancel-plan/${planId}`),
   getPlanAnalytics: (planId) => pythonAPI.get(`/plan-analytics/${planId}`),
   
+  // Yield Optimizer
+  getYieldOptimization: (data) => pythonAPI.post('/yield-optimizer', data),
+  detectSoil: (formData) => pythonAPI.post('/detect-soil', formData),
+  getYieldHistory: (params) => pythonAPI.get('/yield-optimizer-history', { params }),
+  
+  // Voice Assistant
+  voiceSpeechToText: (formData) => pythonAPI.post('/voice-stt', formData),
+  voiceChat: (data) => pythonAPI.post('/voice-chat', data),
+  voiceTextToSpeech: (data) => pythonAPI.post('/voice-tts', data),
+  
   // File Processing
   processFileUpload: (formData) => pythonAPI.post('/process-file-upload', formData),
   
