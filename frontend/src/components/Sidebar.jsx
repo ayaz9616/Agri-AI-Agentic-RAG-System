@@ -247,7 +247,7 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
     }
     
     setIsRecording(true);
-    toast.loading('🎤 Recording...', { id: 'voice-recording' });
+    toast.loading('Recording...', { id: 'voice-recording' });
     
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -297,7 +297,7 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
       window.stopVoiceRecording = stopRecording;
     } catch (error) {
       console.error('Voice input error:', error);
-      toast.error('🎤 Microphone access denied');
+      toast.error('Microphone access denied');
       setIsRecording(false);
     }
   };
@@ -326,14 +326,14 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
       
       if (transcription && transcription.trim()) {
         toast.dismiss('voice-transcribe');
-        toast.success('✅ Transcribed: ' + transcription.substring(0, 50));
+        toast.success('Transcribed: ' + transcription.substring(0, 50));
         
         // Call the parent callback to send as chat message
         if (onVoiceQuery) {
           onVoiceQuery(transcription);
         }
       } else {
-        toast.error('❌ No speech detected');
+        toast.error('No speech detected');
       }
     } catch (error) {
       console.error('Voice transcription error:', error);
@@ -377,29 +377,29 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
   };
 
   return (
-    <div className="w-80 bg-white border-r border-gray-200 p-4 overflow-y-auto">
+    <div className="w-80 h-[90%] bg-[#E6D7B7]/40 border-r border-[#344128]/20 p-4 overflow-y-auto">
       <div className="space-y-6">
         {/* Controls */}
         <div>
-          <h2 className="text-lg font-bold text-gray-800 mb-3">⚙️ Controls</h2>
+          <h2 className="text-lg font-bold text-[#344128] mb-3">Controls</h2>
           <button
             onClick={onNewChat}
-            className="w-full px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center gap-2"
+            className="w-full px-4 py-2 bg-[#344128] text-[#E6D7B7] rounded-lg hover:bg-[#344128]/80 transition-colors flex items-center justify-center gap-2"
           >
             <MessageSquare className="w-4 h-4" />
-            ➕ New Chat
+            New Chat
           </button>
         </div>
 
-        <hr className="border-gray-200" />
+        <hr className="border-[#344128]/10" />
 
         {/* Weather Data */}
         <div>
-          <h3 className="text-md font-semibold text-gray-800 mb-2">🌦️ Weather Data</h3>
+          <h3 className="text-md font-semibold text-[#344128] mb-2">Weather Data</h3>
           <select
             value={district}
             onChange={(e) => setDistrict(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+            className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128] bg-white text-[#344128]"
           >
             {Object.keys(KERALA_DISTRICTS).map(dist => (
               <option key={dist} value={dist}>{dist}</option>
@@ -440,16 +440,16 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
           )}
         </div>
 
-        <hr className="border-gray-200" />
+        <hr className="border-[#344128]/10" />
 
         {/* Proactive Alerts */}
         <div>
-          <h3 className="text-md font-semibold text-gray-800 mb-2">🚨 Proactive Alerts</h3>
+          <h3 className="text-md font-semibold text-[#344128] mb-2">Proactive Alerts</h3>
           {loading ? (
-            <p className="text-sm text-gray-500">Loading weather alerts...</p>
+            <p className="text-sm text-[#344128]/60">Loading weather alerts...</p>
           ) : alerts.length === 0 ? (
-            <div className="bg-green-50 border border-green-200 rounded-lg p-3">
-              <p className="text-sm text-green-700">✅ Conditions look good. No alerts.</p>
+            <div className="bg-[#344128]/10 border border-[#344128]/20 rounded-lg p-3">
+              <p className="text-sm text-[#344128]">Conditions look good. No alerts.</p>
             </div>
           ) : (
             <div className="space-y-2">
@@ -467,21 +467,21 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
                       alert.type === 'error' ? 'text-red-500' : 'text-yellow-500'
                     }`}
                   />
-                  <p className="text-xs text-gray-700">{alert.message}</p>
+                  <p className="text-xs text-[#344128]">{alert.message}</p>
                 </div>
               ))}
             </div>
           )}
         </div>
 
-        <hr className="border-gray-200" />
+        <hr className="border-[#344128]/10" />
 
         {/* Conversations */}
         <div>
-          <h3 className="text-md font-semibold text-gray-800 mb-2">📚 Chat History</h3>
+          <h3 className="text-md font-semibold text-[#344128] mb-2">Chat History</h3>
           <div className="space-y-2 max-h-48 overflow-y-auto">
             {threads.length === 0 ? (
-              <p className="text-xs text-gray-500 text-center py-3">No conversations yet</p>
+              <p className="text-xs text-[#344128]/60 text-center py-3">No conversations yet</p>
             ) : (
               threads.map((thread) => (
                 <button
@@ -489,12 +489,12 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
                   onClick={() => onThreadSelect(thread.id)}
                   className={`w-full text-left px-3 py-2 rounded-lg text-xs transition-colors border ${
                     thread.id === currentThreadId
-                      ? 'bg-green-100 text-green-800 border-green-300'
-                      : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border-gray-200 hover:border-gray-300'
+                      ? 'bg-[#344128] text-[#E6D7B7] border-[#344128]'
+                      : 'bg-[#344128]/10 hover:bg-[#344128]/20 text-[#344128] border-[#344128]/20 hover:border-[#344128]/30'
                   }`}
                 >
-                  <p className="font-semibold truncate">💬 {thread.preview}</p>
-                  <div className="flex justify-between items-center mt-1 text-gray-500 text-xs">
+                  <p className="font-semibold truncate">{thread.preview}</p>
+                  <div className="flex justify-between items-center mt-1 text-[#344128]/60 text-xs">
                     <span>{thread.messageCount} messages</span>
                     <span>{thread.timestamp}</span>
                   </div>
@@ -504,23 +504,23 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
           </div>
         </div>
 
-        <hr className="border-gray-200" />
+        <hr className="border-[#344128]/10" />
 
         {/* Voice Settings */}
         <div>
-          <h3 className="text-md font-semibold text-gray-800 mb-3 flex items-center gap-2">
+          <h3 className="text-md font-semibold text-[#344128] mb-3 flex items-center gap-2">
             <Volume2 className="w-4 h-4" />
-            🎙️ Voice Settings
+            Voice Settings
           </h3>
           
           <div className="space-y-3">
             {/* Language Selection */}
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Input Language</label>
+              <label className="block text-xs font-semibold text-[#344128] mb-1">Input Language</label>
               <select
                 value={voiceLanguage}
                 onChange={(e) => setVoiceLanguage(e.target.value)}
-                className="w-full px-2 py-1 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                className="w-full px-2 py-1 text-sm border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128] bg-white text-[#344128]"
               >
                 <option value="en">English</option>
                 <option value="ml">Malayalam</option>
@@ -532,11 +532,11 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
 
             {/* Response Language Selection */}
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Response Language</label>
+              <label className="block text-xs font-semibold text-[#344128] mb-1">Response Language</label>
               <select
                 value={responseLanguage}
                 onChange={(e) => setResponseLanguage(e.target.value)}
-                className="w-full px-2 py-1 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-2 py-1 text-sm border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128] bg-white text-[#344128]"
               >
                 <option value="en">English</option>
                 <option value="ml">Malayalam</option>
@@ -548,7 +548,7 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
 
             {/* Voice Speed */}
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
+              <label className="block text-xs font-semibold text-[#344128] mb-1">
                 Speech Speed: {voiceSpeed.toFixed(1)}x
               </label>
               <input
@@ -558,7 +558,7 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
                 step="0.1"
                 value={voiceSpeed}
                 onChange={(e) => setVoiceSpeed(parseFloat(e.target.value))}
-                className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-green-600"
+                className="w-full h-2 bg-[#344128]/20 rounded-lg appearance-none cursor-pointer accent-[#344128]"
               />
             </div>
 
@@ -574,25 +574,25 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
               className={`w-full px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 ${
                 isRecording
                   ? 'bg-red-600 text-white hover:bg-red-700 animate-pulse'
-                  : 'bg-blue-600 text-white hover:bg-blue-700'
+                  : 'bg-[#344128] text-[#E6D7B7] hover:bg-[#344128]/80'
               }`}
             >
               <Mic className="w-4 h-4" />
-              {isRecording ? '⏹️ Stop Recording' : '🎤 Start Recording'}
+              {isRecording ? 'Stop Recording' : 'Start Recording'}
             </button>
           </div>
         </div>
 
-        <hr className="border-gray-200" />
+        <hr className="border-[#344128]/10" />
 
         {/* Knowledge Base */}
         <div>
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-md font-semibold text-gray-800 flex items-center gap-2">
+            <h3 className="text-md font-semibold text-[#344128] flex items-center gap-2">
               <BookOpen className="w-4 h-4" />
-              📚 Knowledge Base
+              Knowledge Base
             </h3>
-            <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded-full">
+            <span className="text-xs bg-[#344128]/20 text-[#344128] px-2 py-1 rounded-full">
               {knowledgeBase.length}
             </span>
           </div>
@@ -601,15 +601,15 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
             {/* Upload Button */}
             <button
               onClick={() => setShowKBUpload(!showKBUpload)}
-              className="w-full px-3 py-2 bg-purple-600 text-white text-sm rounded-lg hover:bg-purple-700 transition-colors flex items-center justify-center gap-2"
+              className="w-full px-3 py-2 bg-[#344128] text-[#E6D7B7] text-sm rounded-lg hover:bg-[#344128]/80 transition-colors flex items-center justify-center gap-2"
             >
               <Download className="w-4 h-4" />
-              {showKBUpload ? 'Cancel' : '⬆️ Upload Document'}
+              {showKBUpload ? 'Cancel' : 'Upload Document'}
             </button>
 
             {/* File Upload Input */}
             {showKBUpload && (
-              <div className="border-2 border-dashed border-gray-300 rounded-lg p-3">
+              <div className="border-2 border-dashed border-[#344128]/20 rounded-lg p-3">
                 <input
                   type="file"
                   onChange={handleKBUpload}
@@ -617,23 +617,23 @@ const SidebarComponent = ({ onThreadSelect, currentThreadId, onNewChat, response
                   className="w-full text-xs"
                   accept=".pdf,.doc,.docx,.txt"
                 />
-                {uploadingFile && <p className="text-xs text-gray-500 mt-1">Uploading...</p>}
+                {uploadingFile && <p className="text-xs text-[#344128]/60 mt-1">Uploading...</p>}
               </div>
             )}
 
             {/* Knowledge Base Documents */}
             <div className="max-h-48 overflow-y-auto space-y-1">
               {knowledgeBase.length === 0 ? (
-                <p className="text-xs text-gray-500 text-center py-3">No documents added</p>
+                <p className="text-xs text-[#344128]/60 text-center py-3">No documents added</p>
               ) : (
                 knowledgeBase.map((doc) => (
                   <div
                     key={doc.id}
-                    className="flex items-center justify-between bg-gray-50 p-2 rounded-lg text-xs"
+                    className="flex items-center justify-between bg-[#344128]/10 p-2 rounded-lg text-xs"
                   >
                     <div className="flex-1 min-w-0">
-                      <p className="font-medium text-gray-800 truncate">{doc.name}</p>
-                      <p className="text-gray-500">{doc.size} KB • {doc.uploadedAt}</p>
+                      <p className="font-medium text-[#344128] truncate">{doc.name}</p>
+                      <p className="text-[#344128]/60">{doc.size} KB • {doc.uploadedAt}</p>
                     </div>
                     <button
                       onClick={() => deleteKBDoc(doc.id)}

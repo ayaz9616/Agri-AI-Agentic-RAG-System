@@ -43,15 +43,15 @@ const KrishiDashboard = () => {
   };
 
   const tabs = [
-    { id: 'chat', label: 'Ask Expert', icon: <MessageCircle className="w-4 h-4" />, description: '💬' },
-    { id: 'disease', label: 'Disease Detection', icon: <Leaf className="w-4 h-4" />, description: '🌿' },
-    { id: 'recommender', label: 'Crop Recommender', icon: <Lightbulb className="w-4 h-4" />, description: '📊' },
-    { id: 'planner', label: 'Crop Planner', icon: <Calendar className="w-4 h-4" />, description: '🗓️' },
-    { id: 'mandi', label: 'Mandi Prices', icon: <TrendingUp className="w-4 h-4" />, description: '📈' }
+    { id: 'chat', label: 'Ask Expert', icon: <MessageCircle className="w-4 h-8" />, description: 'Chat' },
+    { id: 'disease', label: 'Disease Detection', icon: <Leaf className="w-4 h-8" />, description: 'Detection' },
+    { id: 'recommender', label: 'Crop Recommender', icon: <Lightbulb className="w-4 h-8" />, description: 'Recommender' },
+    { id: 'planner', label: 'Crop Planner', icon: <Calendar className="w-4 h-8" />, description: 'Planner' },
+    { id: 'mandi', label: 'Mandi Prices', icon: <TrendingUp className="w-4 h-8" />, description: 'Prices' }
   ];
 
   return (
-    <div className="flex h-screen bg-gray-50">
+    <div className="flex h-screen bg-[#E6D7B7]" style={{ marginTop: '65px' }}>
       {/* Sidebar */}
       <Sidebar
         onThreadSelect={handleThreadSelect}
@@ -65,21 +65,21 @@ const KrishiDashboard = () => {
       {/* Main Content */}
       <div className="flex-1 flex flex-col">
         {/* Navigation Tabs & Language Selector */}
-        <div className="bg-white border-b-2 border-gray-200 px-6 shadow-sm sticky z-40" style={{ top: '64px' }}>
-          <div className="flex items-center justify-between py-3 gap-4">
+        <div className="bg-[#E6D7B7] border-b border-[#344128]/20 px-2 sticky z-20" style={{ top: '0px' }}>
+          <div className="flex items-center justify-between py-1 gap-0.5">
             {/* Tabs */}
-            <div className="flex gap-2 overflow-x-auto flex-1">
+            <div className="flex gap-0.5 overflow-x-auto flex-1">
               {tabs.map(tab => (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
                   className={`
-                    flex items-center gap-2 px-4 py-2 rounded-lg font-medium 
+                    flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium 
                     whitespace-nowrap transition-all duration-200
                     ${
                       activeTab === tab.id
-                        ? 'bg-green-100 text-green-700 shadow-md'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        ? 'bg-[#344128] text-[#E6D7B7] shadow-md'
+                        : 'bg-[#344128]/10 text-[#344128] hover:bg-[#344128]/20'
                     }
                   `}
                 >
@@ -90,29 +90,26 @@ const KrishiDashboard = () => {
             </div>
 
             {/* Response Language Selector */}
-            <div className="flex items-center gap-2 pl-4 border-l border-gray-300">
-              <Globe className="w-4 h-4 text-blue-600" />
-              <label className="text-xs font-semibold text-gray-700">Response:</label>
-              <select
-                value={responseLanguage}
-                onChange={(e) => {
-                  setResponseLanguage(e.target.value);
-                  toast.success(`Response language changed to ${e.target.options[e.target.selectedIndex].text}`);
-                }}
-                className="px-2 py-1 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white cursor-pointer"
-              >
-                <option value="en">🇬🇧 English</option>
-                <option value="ml">🇮🇳 Malayalam</option>
-                <option value="hi">🇮🇳 Hindi</option>
-                <option value="te">🇮🇳 Telugu</option>
-                <option value="ta">🇮🇳 Tamil</option>
-              </select>
-            </div>
+            <select
+              value={responseLanguage}
+              onChange={(e) => {
+                setResponseLanguage(e.target.value);
+                toast.success(`Language changed to ${e.target.options[e.target.selectedIndex].text}`);
+              }}
+              className="px-1.5 py-0.5 text-xs border border-[#344128]/20 rounded focus:outline-none focus:ring-1 focus:ring-[#344128] bg-white cursor-pointer text-[#344128]"
+              title="Response language"
+            >
+              <option value="en">En</option>
+              <option value="ml">Ml</option>
+              <option value="hi">Hi</option>
+              <option value="te">Te</option>
+              <option value="ta">Ta</option>
+            </select>
           </div>
         </div>
 
         {/* Tab Content */}
-        <div className="flex-1 overflow-y-auto bg-gray-50">
+        <div className="flex-1 overflow-y-auto bg-[#E6D7B7]/50">
           {activeTab === 'chat' && (
             <ChatTab 
               threadId={threadId}

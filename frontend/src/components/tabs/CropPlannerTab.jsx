@@ -110,11 +110,11 @@ const CropPlannerTab = ({ onAskQuestion }) => {
   return (
     <div className="p-6">
       <div className="mb-6">
-        <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-          <Calendar className="w-7 h-7 text-green-600" />
+        <h2 className="text-2xl font-bold text-[#344128] flex items-center gap-2">
+          <Calendar className="w-7 h-7 text-[#344128]" />
           Crop Activity Planner (AI-Powered)
         </h2>
-        <p className="text-gray-600 mt-2">
+        <p className="text-[#344128]/60 mt-2">
           Create personalized crop plans with automated activity scheduling and proactive notifications.
         </p>
       </div>
@@ -125,8 +125,8 @@ const CropPlannerTab = ({ onAskQuestion }) => {
           onClick={() => setViewMode('create')}
           className={`px-4 py-2 rounded-lg transition-colors ${
             viewMode === 'create'
-              ? 'bg-green-600 text-white'
-              : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+              ? 'bg-[#344128] text-white'
+              : 'bg-[#344128]/10 text-[#344128] hover:bg-[#344128]/20'
           }`}
         >
           ➕ Create New Plan
@@ -135,8 +135,8 @@ const CropPlannerTab = ({ onAskQuestion }) => {
           onClick={() => setViewMode('plans')}
           className={`px-4 py-2 rounded-lg transition-colors ${
             viewMode === 'plans'
-              ? 'bg-green-600 text-white'
-              : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+              ? 'bg-[#344128] text-white'
+              : 'bg-[#344128]/10 text-[#344128] hover:bg-[#344128]/20'
           }`}
         >
           📋 My Active Plans
@@ -145,8 +145,8 @@ const CropPlannerTab = ({ onAskQuestion }) => {
           onClick={() => setViewMode('analytics')}
           className={`px-4 py-2 rounded-lg transition-colors ${
             viewMode === 'analytics'
-              ? 'bg-green-600 text-white'
-              : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+              ? 'bg-[#344128] text-white'
+              : 'bg-[#344128]/10 text-[#344128] hover:bg-[#344128]/20'
           }`}
         >
           📊 Plan Analytics
@@ -158,23 +158,23 @@ const CropPlannerTab = ({ onAskQuestion }) => {
         <>
           {planCreated && (
             <div className="mb-6 space-y-4">
-              <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                <p className="text-green-800 font-semibold flex items-center gap-2">
+            <div className="bg-[#344128]/10 border border-[#344128]/20 rounded-lg p-4">
+              <p className="text-[#344128] font-semibold flex items-center gap-2">
                   <CheckCircle className="w-5 h-5" />
                   🎉 Your crop plan has been created successfully!
                 </p>
               </div>
 
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                <h3 className="font-semibold text-gray-800 mb-3">💡 Suggested Next Steps</h3>
-                <p className="text-sm text-gray-600 mb-3">Click on any question below to get expert guidance in the chat:</p>
+              <div className="bg-[#344128]/10 border border-[#344128]/20 rounded-lg p-4">
+                <h3 className="font-semibold text-[#344128] mb-3">💡 Suggested Next Steps</h3>
+                <p className="text-sm text-[#344128]/60 mb-3">Click on any question below to get expert guidance in the chat:</p>
                 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   {suggestions.map((question, idx) => (
                     <button
                       key={idx}
                       onClick={() => onAskQuestion(question)}
-                      className="text-left px-3 py-2 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors text-sm"
+                      className="text-left px-3 py-2 bg-white border border-[#344128]/20 rounded-lg hover:bg-[#344128]/10 transition-colors text-sm"
                     >
                       ❓ {question}
                     </button>
@@ -184,7 +184,7 @@ const CropPlannerTab = ({ onAskQuestion }) => {
 
               <button
                 onClick={() => setPlanCreated(false)}
-                className="w-full px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+                className="w-full px-4 py-2 bg-[#344128] text-white rounded-lg hover:bg-[#344128]/80 transition-colors"
               >
                 ✅ Continue Planning
               </button>
@@ -195,7 +195,7 @@ const CropPlannerTab = ({ onAskQuestion }) => {
             {/* Basic Info */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="block text-sm font-medium text-[#344128] mb-2">
                   📱 Phone Number (with country code) *
                 </label>
                 <input
@@ -205,19 +205,19 @@ const CropPlannerTab = ({ onAskQuestion }) => {
                   onChange={handleChange}
                   placeholder="+91XXXXXXXXXX"
                   required
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="block text-sm font-medium text-[#344128] mb-2">
                   📍 District *
                 </label>
                 <select
                   name="district"
                   value={formData.district}
                   onChange={handleChange}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
                 >
                   {KERALA_DISTRICTS.map(dist => (
                     <option key={dist} value={dist}>{dist}</option>
@@ -226,14 +226,14 @@ const CropPlannerTab = ({ onAskQuestion }) => {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="block text-sm font-medium text-[#344128] mb-2">
                   🌾 Crop Type *
                 </label>
                 <select
                   name="cropType"
                   value={formData.cropType}
                   onChange={handleChange}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
                 >
                   <option>Paddy-I (Kharif)</option>
                   <option>Paddy-II (Rabi)</option>
@@ -244,7 +244,7 @@ const CropPlannerTab = ({ onAskQuestion }) => {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="block text-sm font-medium text-[#344128] mb-2">
                   🌱 Variety (optional)
                 </label>
                 <input
@@ -253,12 +253,12 @@ const CropPlannerTab = ({ onAskQuestion }) => {
                   value={formData.variety}
                   onChange={handleChange}
                   placeholder="e.g., Jaya, Basmati"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="block text-sm font-medium text-[#344128] mb-2">
                   📏 Land Area
                 </label>
                 <div className="flex gap-2">
@@ -269,13 +269,13 @@ const CropPlannerTab = ({ onAskQuestion }) => {
                     onChange={handleChange}
                     min="0.1"
                     step="0.1"
-                    className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                    className="flex-1 px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
                   />
                   <select
                     name="areaUnit"
                     value={formData.areaUnit}
                     onChange={handleChange}
-                    className="w-32 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                    className="w-32 px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
                   >
                     <option value="hectares">hectares</option>
                     <option value="acres">acres</option>
@@ -285,7 +285,7 @@ const CropPlannerTab = ({ onAskQuestion }) => {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="block text-sm font-medium text-[#344128] mb-2">
                   📅 Planting/Start Date *
                 </label>
                 <input
@@ -294,12 +294,12 @@ const CropPlannerTab = ({ onAskQuestion }) => {
                   value={formData.plantingDate}
                   onChange={handleChange}
                   required
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="block text-sm font-medium text-[#344128] mb-2">
                   🔄 Current Stage *
                 </label>
                 <input
@@ -309,12 +309,12 @@ const CropPlannerTab = ({ onAskQuestion }) => {
                   onChange={handleChange}
                   placeholder="e.g., Land Preparation, Sowing"
                   required
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="block text-sm font-medium text-[#344128] mb-2">
                   📆 Last Activity Date *
                 </label>
                 <input
@@ -323,17 +323,17 @@ const CropPlannerTab = ({ onAskQuestion }) => {
                   value={formData.lastActivityDate}
                   onChange={handleChange}
                   required
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
                 />
               </div>
             </div>
 
-            <hr className="border-gray-200" />
+            <hr className="border-[#344128]/20" />
 
             {/* Notification Preferences */}
             <div>
-              <h3 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-                <Bell className="w-5 h-5 text-green-600" />
+              <h3 className="text-lg font-semibold text-[#344128] mb-4 flex items-center gap-2">
+                <Bell className="w-5 h-5 text-[#344128]" />
                 🔔 Notification Preferences
               </h3>
 
@@ -345,9 +345,9 @@ const CropPlannerTab = ({ onAskQuestion }) => {
                       name="enableNotifications"
                       checked={formData.enableNotifications}
                       onChange={handleChange}
-                      className="w-4 h-4 text-green-600 rounded focus:ring-green-500"
+                      className="w-4 h-4 text-[#344128] rounded focus:ring-[#344128]"
                     />
-                    <span className="text-sm text-gray-700">Enable SMS Notifications</span>
+                    <span className="text-sm text-[#344128]">Enable SMS Notifications</span>
                   </label>
 
                   <label className="flex items-center gap-2">
@@ -356,9 +356,9 @@ const CropPlannerTab = ({ onAskQuestion }) => {
                       name="sendOnDay"
                       checked={formData.sendOnDay}
                       onChange={handleChange}
-                      className="w-4 h-4 text-green-600 rounded focus:ring-green-500"
+                      className="w-4 h-4 text-[#344128] rounded focus:ring-[#344128]"
                     />
-                    <span className="text-sm text-gray-700">Send notification on activity day</span>
+                    <span className="text-sm text-[#344128]">Send notification on activity day</span>
                   </label>
 
                   <label className="flex items-center gap-2">
@@ -367,9 +367,9 @@ const CropPlannerTab = ({ onAskQuestion }) => {
                       name="reminder3Day"
                       checked={formData.reminder3Day}
                       onChange={handleChange}
-                      className="w-4 h-4 text-green-600 rounded focus:ring-green-500"
+                      className="w-4 h-4 text-[#344128] rounded focus:ring-[#344128]"
                     />
-                    <span className="text-sm text-gray-700">3 days before reminder</span>
+                    <span className="text-sm text-[#344128]">3 days before reminder</span>
                   </label>
 
                   <label className="flex items-center gap-2">
@@ -378,15 +378,15 @@ const CropPlannerTab = ({ onAskQuestion }) => {
                       name="reminder1Day"
                       checked={formData.reminder1Day}
                       onChange={handleChange}
-                      className="w-4 h-4 text-green-600 rounded focus:ring-green-500"
+                      className="w-4 h-4 text-[#344128] rounded focus:ring-[#344128]"
                     />
-                    <span className="text-sm text-gray-700">1 day before reminder</span>
+                    <span className="text-sm text-[#344128]">1 day before reminder</span>
                   </label>
                 </div>
 
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-[#344128] mb-2">
                       ⏰ Notification Time
                     </label>
                     <input
@@ -394,19 +394,19 @@ const CropPlannerTab = ({ onAskQuestion }) => {
                       name="notificationTime"
                       value={formData.notificationTime}
                       onChange={handleChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                      className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-[#344128] mb-2">
                       🌐 Notification Language
                     </label>
                     <select
                       name="notificationLanguage"
                       value={formData.notificationLanguage}
                       onChange={handleChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                      className="w-full px-3 py-2 border border-[#344128]/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#344128]"
                     >
                       <option value="en">English</option>
                       <option value="ml">Malayalam</option>
@@ -420,7 +420,7 @@ const CropPlannerTab = ({ onAskQuestion }) => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-2 text-lg font-semibold"
+              className="w-full px-6 py-3 bg-[#344128] text-white rounded-lg hover:bg-[#344128]/80 disabled:opacity-50 transition-colors flex items-center justify-center gap-2 text-lg font-semibold"
             >
               {loading ? (
                 <>
@@ -438,16 +438,16 @@ const CropPlannerTab = ({ onAskQuestion }) => {
       {/* My Active Plans View */}
       {viewMode === 'plans' && (
         <div className="text-center py-12">
-          <Clock className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-          <p className="text-gray-500">Your active crop plans will appear here</p>
+          <Clock className="w-16 h-16 text-[#344128]/20 mx-auto mb-4" />
+          <p className="text-[#344128]/70">Your active crop plans will appear here</p>
         </div>
       )}
 
       {/* Analytics View */}
       {viewMode === 'analytics' && (
         <div className="text-center py-12">
-          <Sprout className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-          <p className="text-gray-500">Plan analytics and insights will be shown here</p>
+          <Sprout className="w-16 h-16 text-[#344128]/20 mx-auto mb-4" />
+          <p className="text-[#344128]/70">Plan analytics and insights will be shown here</p>
         </div>
       )}
     </div>

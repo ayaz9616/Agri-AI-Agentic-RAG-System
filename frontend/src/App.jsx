@@ -2,6 +2,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'r
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
 import { useAuthStore } from './store/authStore';
+import NoiseBackground from './components/NoiseBackground';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import LandingPage from './pages/LandingPage';
@@ -80,6 +81,7 @@ function App() {
         <AppContent />
       </Router>
       <Toaster position="top-right" />
+      <NoiseBackground />
     </QueryClientProvider>
   );
 }

@@ -108,7 +108,7 @@ export default function StickyCards() {
           ref={stickyHeaderRef}
           className="absolute top-[18%] text-6xl italic font-light opacity-0 glow-text"
         >
-          Achievements & Recognition
+          Core AI Features
         </h1>
 
         <div
@@ -122,27 +122,27 @@ export default function StickyCards() {
    <Card
   id="card-1"
   img={PrimaryLeft}
-  title="Large-Scale Alumni–Student Engagement"
-  desc="Designed a mentorship workflow capable of supporting 500+ students and alumni interactions per semester by structuring profiles, preferences, and session-based engagement instead of informal, untracked communication."
-  color="bg-neutral-300 text-black"
+  title="KrishiGPT - AI Assistant"
+  desc="Multilingual AI chat providing instant farming advice in regional languages with context-aware solutions for farmer queries."
+  color="bg-[#2F3827] text-[#E6D7B7]"
 />
 
 
 <Card
   id="card-2"
   img={PrimaryC}
-  title="Career Guidance & Mentorship Impact"
-  desc="Enabled structured mentorship journeys that can guide 300+ students toward career clarity, resume improvement, and interview readiness through alumni-led sessions aligned with individual goals and domains."
-  color="bg-red-700 text-white"
+  title="Disease Detection"
+  desc="Deep learning image recognition identifies plant diseases, pests, and deficiencies from photos with instant diagnosis."
+  color="bg-[#3F4A34] text-[#E6D7B7]"
 />
 
 
  <Card
   id="card-3"
   img={PrimaryR}
-  title="High-Quality Mentor–Mentee Matching"
-  desc="Improved mentorship effectiveness by proposing AI-based mentor–mentee matching that reduces mismatches, increases session attendance, and sustains long-term engagement across 200+ potential mentorship pairings."
-  color="bg-neutral-900 text-white"
+  title="Smart Crop Recommender"
+  desc="Analyzes soil, climate, water, and market factors to suggest optimal crops for each season and maximize yields."
+  color="bg-[#5C6A4E] text-[#E6D7B7]"
 />
 
 
@@ -176,8 +176,8 @@ function Card({ id, img, title, desc, color }) {
           transform: "rotateY(180deg) translateZ(1px)" 
         }}
       >
-        <h3 className="text-3xl font-medium">{title}</h3>
-        <p className="text-base opacity-80">{desc}</p>
+        <h3 className="text-xl font-medium">{title}</h3>
+        <p className="text-sm opacity-80">{desc}</p>
       </div>
     </div>
   );
