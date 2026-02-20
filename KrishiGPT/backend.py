@@ -5,6 +5,8 @@ from typing import List, Optional, TypedDict, Annotated, Dict
 import uuid, sqlite3, shutil, os
 import tempfile
 import json
+import base64
+import io
 import traceback
 from typing import Optional
 import requests
@@ -31,7 +33,10 @@ except Exception:
 # Note: Avoid importing langchain.chains utilities to keep compatibility across versions.
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_groq import ChatGroq
+from groq import Groq as GroqClient
 from langchain_community.tools.tavily_search import TavilySearchResults
+from langchain_core.tools import tool
+from langgraph.prebuilt import ToolNode
 import re
 from apscheduler.schedulers.background import BackgroundScheduler
 from contextlib import asynccontextmanager
@@ -182,7 +187,64 @@ except Exception as e:
     class _DummyLLM:
         def invoke(self, messages):
             return AIMessage(content="LLM temporarily unavailable. Please try again later.")
+        def bind_tools(self, tools):
+            return self
     llm = _DummyLLM()
+
+# -------------------- Chatbot Tools --------------------
+_tavily = TavilySearchResults(max_results=4)
+
+@tool
+def search_mandi_prices(crop_name: str, state: str = "Kerala") -> str:
+    """Search current mandi/market prices for a crop in a given state.
+    Use this when the user asks about crop prices, market rates, or mandi prices."""
+    query = f"{crop_name} mandi market price today {state} India 2024"
+    try:
+        results = _tavily.invoke(query)
+        if not results:
+            return f"No current price data found for {crop_name} in {state}."
+        snippets = [r.get("content", "") for r in results[:3]]
+        return f"Current market prices for {crop_name} in {state}:\n" + "\n---\n".join(snippets)
+    except Exception as e:
+        return f"Could not fetch mandi prices: {str(e)}"
+
+@tool
+def search_government_schemes(crop_name: str, state: str = "Kerala", farmer_query: str = "") -> str:
+    """Search for government schemes, subsidies, and policies for farmers.
+    Use this when the user asks about government subsidies, schemes, financial aid, or support programs."""
+    query = f"government scheme subsidy {crop_name} farmer {state} India 2024 {farmer_query}"
+    try:
+        results = _tavily.invoke(query)
+        if not results:
+            return f"No government schemes found for {crop_name} farmers in {state}."
+        snippets = [r.get("content", "") for r in results[:3]]
+        return f"Government schemes for {crop_name} farmers in {state}:\n" + "\n---\n".join(snippets)
+    except Exception as e:
+        return f"Could not fetch government schemes: {str(e)}"
+
+@tool
+def estimate_crop_profit(crop_name: str, area_acres: float, state: str = "Kerala") -> str:
+    """Estimate profit/income for growing a crop on a given area.
+    Use this when the user asks about expected profit, income, return on investment, or earnings from farming."""
+    query = f"{crop_name} cultivation profit per acre cost income {state} India"
+    try:
+        results = _tavily.invoke(query)
+        snippets = [r.get("content", "") for r in results[:3]]
+        web_data = "\n---\n".join(snippets) if snippets else "No web data found."
+        return (
+            f"Profit estimation for {crop_name} on {area_acres} acres in {state}:\n"
+            f"Reference data from web:\n{web_data}\n\n"
+            f"Note: Actual profit depends on local conditions, input costs, and market prices."
+        )
+    except Exception as e:
+        return f"Could not estimate profit: {str(e)}"
+
+_chatbot_tools = [search_mandi_prices, search_government_schemes, estimate_crop_profit]
+
+try:
+    llm_with_tools = llm.bind_tools(_chatbot_tools)
+except Exception:
+    llm_with_tools = llm
 
 # -------------------- LangGraph Setup --------------------
 class ChatState(TypedDict):
@@ -190,23 +252,60 @@ class ChatState(TypedDict):
     # Keep track of language per-thread
     language: str 
 
-def retrieve_context(query: str) -> str:
-    if retriever is None: return ""
+def retrieve_context(query: str, relevance_threshold: float = 0.7):
+    """
+    Retrieves context from RAG with relevance checking.
+    Returns: (context_text, is_relevant, score)
+    """
+    if retriever is None:
+        return "", False, 0.0
+    
     try:
-        docs = retriever.get_relevant_documents(query)
-        return "\n\n".join([doc.page_content for doc in docs])
+        # Use similarity_search_with_score if available
+        if hasattr(retriever.vectorstore, 'similarity_search_with_score'):
+            docs_with_scores = retriever.vectorstore.similarity_search_with_score(query, k=4)
+            
+            if not docs_with_scores:
+                return "", False, 0.0
+            
+            # Get the best score (lower is better for some, higher for others)
+            # For most vector stores, scores are distances (lower = more similar)
+            # Check if score makes sense and filter by threshold
+            best_score = docs_with_scores[0][1] if docs_with_scores else 1.0
+            
+            # For distance-based scores, invert them (assuming cosine or euclidean)
+            # Typically, scores < 0.5 are good matches
+            is_relevant = best_score < 0.5  # Adjust threshold based on your vector store
+            
+            if is_relevant:
+                docs = [doc for doc, score in docs_with_scores if score < 0.6]
+                context = "\n\n".join([doc.page_content for doc in docs])
+                return context, True, float(best_score)
+            else:
+                return "", False, float(best_score)
+        else:
+            # Fallback to regular retrieval without scores
+            docs = retriever.get_relevant_documents(query)
+            if docs and len(docs) > 0:
+                context = "\n\n".join([doc.page_content for doc in docs])
+                return context, True, 1.0  # Assume relevant if docs returned
+            else:
+                return "", False, 0.0
+                
     except Exception as e:
         logger.error(f"Error retrieving context: {e}")
-        return ""
+        return "", False, 0.0
 
 def chat_node(state: ChatState):
     messages = state['messages']
     language = state.get('language', 'English') # Default to English
     
-    # Get the last human message for context retrieval
+    # Get the last human message for context retrieval (search backwards; last msg may be ToolMessage)
     last_human_msg_content = ""
-    if messages and isinstance(messages[-1], HumanMessage):
-        last_human_msg_content = messages[-1].content
+    for msg in reversed(messages):
+        if isinstance(msg, HumanMessage):
+            last_human_msg_content = msg.content
+            break
     
     if not last_human_msg_content:
         return {"messages": [AIMessage(content="I didn't receive a message to respond to.")]}
@@ -220,27 +319,95 @@ def chat_node(state: ChatState):
 
     # If it's the start of the chat (no system message), add one.
     if not has_system_message:
-        context = retrieve_context(last_human_msg_content)
+        # Check if question is agriculture-related
+        agriculture_keywords = [
+            'crop', 'farm', 'soil', 'fertilizer', 'pest', 'disease', 'harvest', 'seed',
+            'irrigation', 'rainfall', 'agriculture', 'cultivation', 'plant', 'grow',
+            'mandi', 'price', 'market', 'weather', 'monsoon', 'organic', 'pesticide',
+            'yield', 'land', 'field', 'kerala', 'paddy', 'rice', 'coconut', 'banana',
+            'scheme', 'subsidy', 'government', 'profit', 'income', 'cost', 'benefit',
+            'loan', 'insurance', 'kisan', 'kissan', 'farmer', 'harvest', 'sow',
+            'wheat', 'maize', 'cotton', 'sugarcane', 'vegetable', 'fruit', 'spice',
+            'കൃഷി', 'നെല്ല്', 'വളം', 'വിള'  # Malayalam keywords
+        ]
         
-        context_prompt = f"Use the following context to answer: {context}" if context else ""
+        query_lower = last_human_msg_content.lower()
+        is_agriculture_related = any(keyword in query_lower for keyword in agriculture_keywords)
+        
+        # Retrieve context with relevance checking
+        context, is_relevant, relevance_score = retrieve_context(last_human_msg_content)
+        
         language_prompt = f"Your primary language for responding is {language}. Provide answers in {language} unless the user explicitly asks for another."
+        
+        # Decision logic for answering
+        if not is_agriculture_related:
+            # Question not related to agriculture
+            system_content = f"""You are KrishiGPT, a specialized agricultural advisory assistant for farmers in Kerala. {language_prompt}
+            
+IMPORTANT: You ONLY answer questions related to agriculture, farming, crops, soil, weather, and rural life in Kerala.
+The user asked a question that is not related to agriculture.
 
-        system_content = f"""You are a helpful agricultural advisory assistant for farmers in Kerala. {language_prompt}
-Be accurate, helpful, and provide practical, actionable advice. Consider local Kerala conditions.
-If you don't know the answer, say so.
-{context_prompt}"""
+Politely inform them that you are specialized in agricultural topics and can only help with:
+- Crop cultivation and recommendations
+- Soil health and fertilizers
+- Pest and disease management
+- Weather and climate advice
+- Market prices and farming economics
+- Irrigation and water management
+- Organic farming practices
+
+Ask them to rephrase their question related to farming if they need agricultural guidance."""
+        elif context and is_relevant:
+            # Have relevant RAG context
+            context_prompt = f"Use the following verified agricultural information to answer the question:\n{context}"
+            system_content = f"""You are KrishiGPT, a specialized agricultural advisory assistant for farmers in Kerala. {language_prompt}
+Be accurate, helpful, and provide practical, actionable advice based STRICTLY on the provided context.
+Consider local Kerala conditions and farming practices.
+
+{context_prompt}
+
+You also have access to the following tools — use them when appropriate:
+- search_mandi_prices: look up current mandi/market prices for any crop
+- search_government_schemes: find government subsidies and schemes for farmers
+- estimate_crop_profit: estimate profit/income for growing a crop
+
+IMPORTANT: 
+- Answer ONLY using information from the provided context above
+- If the context doesn't contain enough information, use the available tools to fetch live data
+- Do not make up information
+- Be specific and cite details from the context when relevant"""
+        else:
+            # No relevant RAG context — rely on tools
+            system_content = f"""You are KrishiGPT, a specialized agricultural advisory assistant for farmers in Kerala. {language_prompt}
+
+You have access to the following tools — USE THEM to answer the user's agriculture-related question:
+- search_mandi_prices(crop_name, state): look up current mandi/market prices for any crop
+- search_government_schemes(crop_name, state, farmer_query): find government subsidies and schemes
+- estimate_crop_profit(crop_name, area_acres, state): estimate farming profit/income
+
+If the question is about crop prices, call search_mandi_prices.
+If the question is about government subsidies or schemes, call search_government_schemes.
+If the question is about profit, income, or return from farming, call estimate_crop_profit.
+For general agriculture questions, answer from your training knowledge.
+Always be practical, concise, and relevant to Kerala farmers."""
         
         system_msg = SystemMessage(content=system_content.strip())
         llm_messages.insert(0, system_msg)
     # <<< CHANGE END
 
     try:
-        response = llm.invoke(llm_messages)
+        response = llm_with_tools.invoke(llm_messages)
         return {"messages": [response]}
     except Exception as e:
         logger.error(f"LLM invoke error: {e}")
         return {"messages": [AIMessage(content=f"Sorry, I encountered an error: {str(e)}")]}
 
+def _route_after_chat(state: ChatState):
+    """Route to tool_node if the LLM made tool calls, otherwise end."""
+    last_msg = state["messages"][-1]
+    if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
+        return "tool_node"
+    return END
 # -------------------- SQLite & Graph Compilation --------------------
 script_dir = os.path.dirname(os.path.abspath(__file__))
 # Join that directory path with the database filename
@@ -324,6 +491,58 @@ def create_db_and_tables():
     );
     """)
     print("Table 'price_history' created or already exists.")
+    
+    # Drop and recreate crop_plans table to ensure correct schema
+    cursor.execute("DROP TABLE IF EXISTS crop_plans")
+    
+    # Create crop_plans table for schedule planning
+    cursor.execute("""
+    CREATE TABLE crop_plans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        state TEXT NOT NULL,
+        district TEXT NOT NULL,
+        crop_name TEXT NOT NULL,
+        variety TEXT,
+        area_value REAL,
+        area_unit TEXT,
+        planting_date DATE NOT NULL,
+        current_stage TEXT NOT NULL,
+        last_activity_date DATE,
+        soil_type TEXT,
+        irrigation_type TEXT,
+        notification_enabled BOOLEAN DEFAULT 1,
+        reminder_days_before TEXT,
+        send_on_activity_day BOOLEAN DEFAULT 1,
+        notification_time TEXT,
+        notification_language TEXT DEFAULT 'English',
+        status TEXT DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+    print("Table 'crop_plans' created.")
+
+    # Create yield optimizer history table
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS yield_optimizer_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT,
+        crop_name TEXT NOT NULL,
+        state TEXT NOT NULL,
+        district TEXT NOT NULL,
+        current_yield REAL,
+        target_yield_min REAL,
+        target_yield_max REAL,
+        area_acres REAL,
+        soil_type TEXT,
+        irrigation_type TEXT,
+        season TEXT,
+        report_json TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+    print("Table 'yield_optimizer_history' created or already exists.")
 
     setup_conn.commit()
     setup_conn.close()
@@ -331,8 +550,10 @@ create_db_and_tables()
     
 graph = StateGraph(ChatState)
 graph.add_node("chat_node", chat_node)
+graph.add_node("tool_node", ToolNode(_chatbot_tools))
 graph.add_edge(START, "chat_node")
-graph.add_edge("chat_node", END)
+graph.add_conditional_edges("chat_node", _route_after_chat, ["tool_node", END])
+graph.add_edge("tool_node", "chat_node")
 chatbot = graph.compile(checkpointer=checkpointer)
 
 
@@ -408,6 +629,48 @@ class PriceAlertRequest(BaseModel):
     district: str
     target_price: float
     alert_type: str = "above"  # 'above' or 'below'
+
+class CropInfo(BaseModel):
+    crop_name: str
+    variety: Optional[str] = None
+    area_value: float
+    area_unit: str
+    planting_date: str
+    current_stage: str
+    last_activity_date: str
+    soil_type: Optional[str] = None
+    irrigation_type: Optional[str] = None
+
+class NotificationPreferences(BaseModel):
+    enabled: bool = True
+    reminder_days_before: List[int] = []
+    send_on_activity_day: bool = True
+    notification_time: str = "09:00"
+    language: str = "English"
+
+class YieldOptimizerRequest(BaseModel):
+    crop_name: str
+    current_yield: float          # quintals per acre
+    area_acres: float
+    state: str = "Kerala"
+    district: str = ""
+    soil_type: str = "Loamy"
+    irrigation_type: str = "Rainfed"
+    fertilizers_used: str = "Urea only"
+    season: str = "Kharif"
+    user_id: Optional[str] = None
+
+
+class CropPlanRequest(BaseModel):
+    user_id: str
+    state: str
+    district: str
+    crops: List[CropInfo]
+    notification_preferences: NotificationPreferences
+
+class CropPlanResponse(BaseModel):
+    message: str
+    plan_id: Optional[int] = None
 
 class PriceAlertResponse(BaseModel):
     message: str
@@ -496,6 +759,271 @@ def convert_messages(messages: List[Message]) -> List[BaseMessage]:
 
 # -------------------- API Endpoints --------------------
 # In backend.py
+
+@app.get("/available-crops/{state}")
+async def get_available_crops(state: str):
+    """Get list of available crops for a given state"""
+    crops = [
+        'rice', 'maize', 'chickpea', 'kidneybeans', 'pigeonpeas',
+        'mothbeans', 'mungbean', 'blackgram', 'lentil', 'pomegranate',
+        'banana', 'mango', 'grapes', 'watermelon', 'muskmelon', 'apple',
+        'orange', 'papaya', 'coconut', 'cotton', 'jute', 'coffee'
+    ]
+    return {"state": state, "crops": crops}
+
+@app.post("/create-crop-plan", response_model=CropPlanResponse)
+def create_crop_plan(request: CropPlanRequest):
+    """Create a new crop plan with schedule and notifications"""
+    try:
+        cursor = conn.cursor()
+        plan_ids = []
+        
+        for crop in request.crops:
+            # Convert reminder days list to comma-separated string
+            reminder_days_str = ",".join(map(str, request.notification_preferences.reminder_days_before))
+            
+            cursor.execute("""
+                INSERT INTO crop_plans (
+                    user_id, state, district, crop_name, variety,
+                    area_value, area_unit, planting_date, current_stage,
+                    last_activity_date, soil_type, irrigation_type,
+                    notification_enabled, reminder_days_before, send_on_activity_day,
+                    notification_time, notification_language, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+            """, (
+                request.user_id,
+                request.state,
+                request.district,
+                crop.crop_name,
+                crop.variety,
+                crop.area_value,
+                crop.area_unit,
+                crop.planting_date,
+                crop.current_stage,
+                crop.last_activity_date,
+                crop.soil_type,
+                crop.irrigation_type,
+                request.notification_preferences.enabled,
+                reminder_days_str,
+                request.notification_preferences.send_on_activity_day,
+                request.notification_preferences.notification_time,
+                request.notification_preferences.language
+            ))
+            plan_ids.append(cursor.lastrowid)
+        
+        conn.commit()
+        
+        return CropPlanResponse(
+            message=f"Successfully created crop plan(s) for {len(request.crops)} crop(s)",
+            plan_id=plan_ids[0] if plan_ids else None
+        )
+    
+    except Exception as e:
+        logger.error(f"Error creating crop plan: {e}")
+        raise HTTPException(status_code=500, detail=f"Error creating crop plan: {str(e)}")
+
+@app.get("/get-crop-plan/{user_id}")
+def get_crop_plan(user_id: str):
+    """Get all active crop plans for a user"""
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT 
+                id, state, district, crop_name, variety, area_value, area_unit,
+                planting_date, current_stage, last_activity_date, soil_type,
+                irrigation_type, notification_enabled, reminder_days_before,
+                send_on_activity_day, notification_time, notification_language,
+                status, created_at
+            FROM crop_plans
+            WHERE user_id = ? AND status = 'active'
+            ORDER BY created_at DESC
+        """, (user_id,))
+        
+        rows = cursor.fetchall()
+        
+        plans = []
+        for row in rows:
+            plan = {
+                "id": row[0],
+                "state": row[1],
+                "district": row[2],
+                "crop_name": row[3],
+                "variety": row[4],
+                "area_value": row[5],
+                "area_unit": row[6],
+                "planting_date": row[7],
+                "current_stage": row[8],
+                "last_activity_date": row[9],
+                "soil_type": row[10],
+                "irrigation_type": row[11],
+                "notification_enabled": bool(row[12]),
+                "reminder_days_before": row[13].split(",") if row[13] else [],
+                "send_on_activity_day": bool(row[14]),
+                "notification_time": row[15],
+                "notification_language": row[16],
+                "status": row[17],
+                "created_at": row[18]
+            }
+            plans.append(plan)
+        
+        return {"plans": plans, "count": len(plans)}
+    
+    except Exception as e:
+        logger.error(f"Error fetching crop plans: {e}")
+        raise HTTPException(status_code=500, detail=f"Error fetching crop plans: {str(e)}")
+
+@app.post("/yield-optimizer")
+def yield_optimizer(request: YieldOptimizerRequest):
+    """
+    Analyzes farmer's current situation and returns a detailed yield
+    optimization report with actionable recommendations.
+    """
+    groq_api_key = os.getenv("GROQ_API_KEY")
+    if not groq_api_key:
+        raise HTTPException(status_code=500, detail="GROQ_API_KEY not configured")
+
+    crop = request.crop_name
+    state = request.state
+    district = request.district or state
+
+    # Tavily searches for context
+    search_results = []
+    queries = [
+        f"how to increase {crop} yield per acre {state} India best practices 2024",
+        f"high yielding variety {crop} {state} India recommended",
+        f"fertilizer dose recommendation {crop} {state} soil management",
+        f"integrated pest management {crop} {state} India",
+    ]
+    for q in queries:
+        try:
+            results = _tavily.invoke(q)
+            snippets = [r.get("content", "")[:300] for r in (results or [])[:2]]
+            search_results.append("\n".join(snippets))
+        except Exception:
+            search_results.append("")
+
+    web_context = "\n\n---\n\n".join(search_results)
+
+    prompt = f"""You are an expert agricultural advisor for Indian farmers.
+
+Farmer's Details:
+- Crop: {crop}
+- State: {state}, District: {district}
+- Current Yield: {request.current_yield} quintals/acre
+- Area: {request.area_acres} acres
+- Soil Type: {request.soil_type}
+- Irrigation: {request.irrigation_type}
+- Fertilizers Used: {request.fertilizers_used}
+- Season: {request.season}
+
+Web research data:
+{web_context}
+
+Based on the above, generate a comprehensive yield optimization report.
+Include realistic INR cost estimates (cost_inr_min, cost_inr_max) for every recommendation based on current Indian market rates.
+Respond ONLY with a valid JSON object in this EXACT format (no extra text):
+{{
+  "target_yield_min": <number, quintals/acre>,
+  "target_yield_max": <number, quintals/acre>,
+  "yield_gap_percent": <number, % improvement possible>,
+  "recommendations": [
+    {{
+      "title": "<short title>",
+      "category": "<Seeds|Fertilizer|Irrigation|Pest Management|Timing|Other>",
+      "current_practice": "<what farmer likely does now>",
+      "recommended_action": "<specific actionable advice>",
+      "implementation_steps": ["<step1>", "<step2>", "<step3>"],
+      "expected_yield_gain_percent": <number>,
+      "cost_estimate": "<Low/Medium/High>",
+      "cost_inr_min": <number, minimum cost in INR per acre>,
+      "cost_inr_max": <number, maximum cost in INR per acre>,
+      "cost_unit": "<per acre|per season|one-time>",
+      "cost_breakup": "<brief cost breakdown e.g. Seeds ₹X + Labour ₹Y>",
+      "priority": "<High/Medium/Low>"
+    }}
+  ],
+  "best_varieties": ["<variety1>", "<variety2>", "<variety3>"],
+  "financial_impact": {{
+    "current_revenue_per_acre": <number in INR>,
+    "expected_revenue_per_acre": <number in INR>,
+    "net_gain_per_acre": <number in INR>,
+    "total_gain_for_farm": <number in INR>,
+    "total_investment_per_acre": <number, total INR cost of all recommendations per acre>,
+    "roi_percent": <number, (net_gain_per_acre / total_investment_per_acre) * 100>
+  }},
+  "quick_wins": ["<tip1>", "<tip2>", "<tip3>"],
+  "government_schemes": ["<scheme1>", "<scheme2>"]
+}}"""
+
+    try:
+        _llm = ChatGroq(api_key=groq_api_key, model="llama-3.3-70b-versatile", temperature=0.3)
+        response = _llm.invoke([HumanMessage(content=prompt)])
+        content = response.content.strip()
+
+        # Extract JSON
+        json_match = re.search(r'\{[\s\S]+\}', content)
+        if not json_match:
+            raise ValueError(f"No JSON in response: {content[:200]}")
+        report = json.loads(json_match.group())
+
+        # Save to history
+        try:
+            hist_conn = sqlite3.connect(db_path)
+            hist_conn.execute("""
+                INSERT INTO yield_optimizer_history
+                (user_id, crop_name, state, district, current_yield, target_yield_min,
+                 target_yield_max, area_acres, soil_type, irrigation_type, season, report_json)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            """, (
+                request.user_id, crop, state, district,
+                request.current_yield,
+                report.get("target_yield_min"), report.get("target_yield_max"),
+                request.area_acres, request.soil_type,
+                request.irrigation_type, request.season,
+                json.dumps(report)
+            ))
+            hist_conn.commit()
+            hist_conn.close()
+        except Exception as db_err:
+            logger.warning(f"Could not save yield history: {db_err}")
+
+        return {"status": "success", "report": report, "crop": crop, "state": state}
+
+    except Exception as e:
+        logger.error(f"Yield optimizer error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/yield-optimizer-history")
+def get_yield_history(user_id: str, limit: int = 5):
+    """Fetch past yield optimization reports for a user."""
+    try:
+        hist_conn = sqlite3.connect(db_path)
+        rows = hist_conn.execute("""
+            SELECT id, crop_name, state, district, current_yield, target_yield_min,
+                   target_yield_max, area_acres, season, report_json, created_at
+            FROM yield_optimizer_history
+            WHERE user_id = ?
+            ORDER BY created_at DESC LIMIT ?
+        """, (user_id, limit)).fetchall()
+        hist_conn.close()
+        history = []
+        for row in rows:
+            try:
+                report = json.loads(row[9]) if row[9] else {}
+            except Exception:
+                report = {}
+            history.append({
+                "id": row[0], "crop_name": row[1], "state": row[2],
+                "district": row[3], "current_yield": row[4],
+                "target_yield_min": row[5], "target_yield_max": row[6],
+                "area_acres": row[7], "season": row[8],
+                "report": report, "created_at": row[10]
+            })
+        return {"history": history}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.get("/mandi-prices", response_model=MandiPriceResponse)
 def get_mandi_prices(arrival_date: date, district: str, commodity: str, market: Optional[str] = None):
@@ -1155,6 +1683,228 @@ def escalate_query(request: EscalateRequest):
         logger.error(f"Escalation error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+
+
+# -------------------- Voice Chat Endpoint --------------------
+# ─── Groq Whisper STT ─────────────────────────────────────────────────────────
+
+# Language name → Whisper ISO 639-1 code
+WHISPER_LANG_MAP = {
+    "Hindi": "hi",
+    "Malayalam": "ml",
+    "Tamil": "ta",
+    "Telugu": "te",
+    "Kannada": "kn",
+    "Bengali": "bn",
+    "Punjabi": "pa",
+    "English": "en",
+}
+
+# ─── Vosk offline STT (Hindi + English) ───────────────────────────────────────
+_VOSK_MODELS_DIR = os.path.join(os.path.dirname(__file__), "vosk_models")
+_VOSK_MODEL_PATHS = {
+    "Hindi":   os.path.join(_VOSK_MODELS_DIR, "vosk-model-small-hi-0.22"),
+    "English": os.path.join(_VOSK_MODELS_DIR, "vosk-model-small-en-in-0.4"),
+}
+_vosk_models: dict = {}   # cached after first load
+
+def _get_vosk_model(language_name: str):
+    """Load (and cache) a Vosk model. Returns None if not available."""
+    if language_name not in _VOSK_MODEL_PATHS:
+        return None
+    if language_name in _vosk_models:
+        return _vosk_models[language_name]
+    path = _VOSK_MODEL_PATHS[language_name]
+    if not os.path.isdir(path):
+        logger.warning(f"Vosk model path not found: {path}")
+        return None
+    try:
+        from vosk import Model, KaldiRecognizer, SetLogLevel
+        SetLogLevel(-1)  # silence vosk logs
+        model = Model(path)
+        _vosk_models[language_name] = model
+        logger.info(f"Vosk model loaded for {language_name}")
+        return model
+    except Exception as e:
+        logger.error(f"Failed to load Vosk model for {language_name}: {e}")
+        return None
+
+def _vosk_transcribe(wav_bytes: bytes, language_name: str) -> str | None:
+    """Transcribe 16kHz mono 16-bit WAV with Vosk. Returns None on failure."""
+    model = _get_vosk_model(language_name)
+    if model is None:
+        return None
+    try:
+        from vosk import KaldiRecognizer
+        import wave, json as _json
+        with io.BytesIO(wav_bytes) as wav_io:
+            with wave.open(wav_io, "rb") as wf:
+                if wf.getnchannels() != 1 or wf.getsampwidth() != 2:
+                    logger.warning("Vosk: expected mono 16-bit WAV")
+                    return None
+                rec = KaldiRecognizer(model, wf.getframerate())
+                rec.SetWords(True)
+                results = []
+                while True:
+                    data = wf.readframes(4000)
+                    if not data:
+                        break
+                    rec.AcceptWaveform(data)
+                final = _json.loads(rec.FinalResult())
+                text = final.get("text", "").strip()
+                logger.info(f"Vosk [{language_name}]: {text!r}")
+                return text
+    except Exception as e:
+        logger.error(f"Vosk transcription error: {e}")
+        return None
+
+def _whisper_transcribe(audio_bytes: bytes, filename: str, lang_code: str) -> str:
+    """Transcribe with Groq Whisper. Raises on failure."""
+    groq_api_key = os.getenv("GROQ_API_KEY")
+    if not groq_api_key:
+        raise HTTPException(status_code=500, detail="GROQ_API_KEY not configured")
+    client = GroqClient(api_key=groq_api_key)
+    transcription = client.audio.transcriptions.create(
+        file=(filename, audio_bytes),
+        model="whisper-large-v3-turbo",
+        language=lang_code,
+        response_format="text",
+    )
+    text = transcription if isinstance(transcription, str) else transcription.text
+    logger.info(f"Whisper [{lang_code}]: {text!r}")
+    return text.strip()
+
+@app.post("/voice-stt")
+async def voice_stt(
+    audio: UploadFile = File(...),
+    language_name: str = Form("Hindi"),
+):
+    """
+    Accepts a WAV (16kHz mono 16-bit) from browser AudioContext capture.
+    Uses Vosk offline STT for Hindi/English; Groq Whisper for all others.
+    """
+    audio_bytes = await audio.read()
+    if len(audio_bytes) < 500:
+        return {"transcript": "", "engine": "none"}
+
+    # ── Try Vosk first for supported languages ──────────────────────────────
+    if language_name in _VOSK_MODEL_PATHS:
+        try:
+            text = _vosk_transcribe(audio_bytes, language_name)
+            if text is not None:
+                return {"transcript": text, "engine": "vosk"}
+        except Exception as e:
+            logger.warning(f"Vosk failed, falling back to Whisper: {e}")
+
+    # ── Groq Whisper fallback ────────────────────────────────────────────────
+    lang_code = WHISPER_LANG_MAP.get(language_name, "hi")
+    filename = audio.filename or "audio.wav"
+    try:
+        text = _whisper_transcribe(audio_bytes, filename, lang_code)
+        return {"transcript": text, "engine": "whisper"}
+    except Exception as e:
+        logger.error(f"All STT failed: {e}")
+        raise HTTPException(status_code=500, detail=f"STT failed: {e}")
+
+
+class VoiceChatRequest(BaseModel):
+    text: str
+    conversation_history: List[Dict] = []   # [{"role": "user"|"assistant", "content": "..."}]
+    language_name: str = "Hindi"
+    user_id: str = "guest"
+
+@app.post("/voice-chat")
+def voice_chat(request: VoiceChatRequest):
+    """
+    Voice assistant endpoint with RAG context.
+    Retrieves relevant knowledge from Pinecone, then generates a short spoken response.
+    """
+    groq_api_key = os.getenv("GROQ_API_KEY")
+    if not groq_api_key:
+        raise HTTPException(status_code=500, detail="GROQ_API_KEY not configured")
+
+    # ── RAG: retrieve relevant context from Pinecone ──────────────────────────
+    rag_context, is_relevant, score = retrieve_context(request.text)
+    context_block = ""
+    if is_relevant and rag_context:
+        # Trim context so it doesn't blow up the prompt — 400 chars is enough for voice
+        trimmed = rag_context[:400].rsplit(" ", 1)[0]
+        context_block = f"\n\nRELEVANT KNOWLEDGE (use this to answer accurately):\n{trimmed}"
+        logger.info(f"Voice RAG hit (score={score:.3f}): {len(rag_context)} chars")
+    else:
+        logger.info(f"Voice RAG miss (score={score:.3f}), using LLM-only")
+
+    system_prompt = f"""You are KrishiMitra, a friendly voice assistant for Indian farmers.{context_block}
+
+STRICT RULES:
+- Always respond ONLY in {request.language_name} language
+- Use VERY simple words that an illiterate farmer can understand when read aloud
+- Keep response to 2-3 SHORT sentences MAXIMUM — this plays as audio, not text
+- If RELEVANT KNOWLEDGE is provided above, base your answer on it; do not invent facts
+- Be warm and respectful
+- Topics: crops, soil, weather, fertilizers, pests, market prices, government schemes
+- Never use bullet points, headers, or any formatting — speak naturally
+- Respond as if talking, not writing"""
+
+    messages = [{"role": "system", "content": system_prompt}]
+    messages.extend(request.conversation_history[-6:])
+    messages.append({"role": "user", "content": request.text})
+
+    try:
+        _llm = ChatGroq(api_key=groq_api_key, model="llama-3.3-70b-versatile", temperature=0.7)
+        lc_messages = []
+        for m in messages:
+            if m["role"] == "system":
+                lc_messages.append(SystemMessage(content=m["content"]))
+            elif m["role"] == "user":
+                lc_messages.append(HumanMessage(content=m["content"]))
+            else:
+                lc_messages.append(AIMessage(content=m["content"]))
+        response = _llm.invoke(lc_messages)
+        return {
+            "response": response.content.strip(),
+            "rag_used": is_relevant,
+        }
+    except Exception as e:
+        logger.error(f"Voice chat error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─── gTTS text-to-speech ──────────────────────────────────────────────────────
+
+GTTS_LANG_MAP = {
+    "Hindi":     "hi",
+    "Malayalam": "ml",
+    "Tamil":     "ta",
+    "Telugu":    "te",
+    "Kannada":   "kn",
+    "Bengali":   "bn",
+    "Punjabi":   "pa",
+    "English":   "en",
+}
+
+class VoiceTTSRequest(BaseModel):
+    text: str
+    language_name: str = "Hindi"
+
+@app.post("/voice-tts")
+def voice_tts(request: VoiceTTSRequest):
+    """
+    Convert text to speech using gTTS and return base64-encoded MP3.
+    Supports all major Indian languages.
+    """
+    try:
+        from gtts import gTTS
+        lang_code = GTTS_LANG_MAP.get(request.language_name, "hi")
+        tts = gTTS(text=request.text, lang=lang_code, slow=False)
+        buf = io.BytesIO()
+        tts.write_to_fp(buf)
+        buf.seek(0)
+        audio_b64 = base64.b64encode(buf.read()).decode("utf-8")
+        return {"audio_b64": audio_b64, "mime": "audio/mpeg"}
+    except Exception as e:
+        logger.error(f"TTS error: {e}")
+        raise HTTPException(status_code=500, detail=f"TTS failed: {e}")
 
 
 if __name__ == "__main__":
