@@ -4,7 +4,16 @@ import { Toaster } from 'react-hot-toast';
 import { useAuthStore } from './store/authStore';
 import Login from './pages/Login';
 import Register from './pages/Register';
-import KrishiDashboard from './pages/KrishiDashboard';
+import Dashboard from './pages/Dashboard';
+import Chat from './pages/Chat';
+import Crops from './pages/Crops';
+import Profile from './pages/Profile';
+import Layout from './components/Layout';
+import Navbar from './components/Navbar';
+import Hero from './components/Hero';
+import PlatformModules from './components/PlatformModules';
+import LandingPage from './pages/LandingPage';
+import Footer from './components/Footer';
 
 const queryClient = new QueryClient();
 
@@ -19,15 +28,22 @@ function App() {
       <Router>
         <Navbar/>
         <Routes>
+          <Route path="/hero" element={<LandingPage/>} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           
           <Route path="/" element={
             <PrivateRoute>
-              <KrishiDashboard />
+              <Layout />
             </PrivateRoute>
-          } />
+          }>
+            <Route index element={<Dashboard />} />
+            <Route path="chat" element={<Chat />} />
+            <Route path="crops" element={<Crops />} />
+            <Route path="profile" element={<Profile />} />
+          </Route>
         </Routes>
+        <Footer />
       </Router>
       <Toaster position="top-right" />
     </QueryClientProvider>
