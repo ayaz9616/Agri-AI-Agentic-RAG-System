@@ -10,7 +10,7 @@ import pickle
 import base64  # <<< ADDED FOR AUTOPLAY
 import hashlib  # <<< ADDED FOR CACHING
 # To be installed: pip install streamlit-webrtc st_audiorec pandas gtts
-import st_audiorec
+# import st_audiorec  # Audio recording component (optional)
 from datetime import datetime
 from gtts import gTTS
 import numpy as np  # <<< ADDED IMPORT
@@ -688,8 +688,9 @@ with st.sidebar:
     
     st.divider()
     st.subheader("🎤 Voice Input")
-    st.info(f"🗣️ Recording in: {voice_language}")
-    audio_bytes = st_audiorec.st_audiorec()
+    st.info(f"🗣️ Recording/Upload in: {voice_language}")
+    # Use Streamlit's built-in audio input instead of st_audiorec
+    audio_bytes = st.audio_input("Record your question")
 
     if audio_bytes:
         st.audio(audio_bytes, format="audio/wav")

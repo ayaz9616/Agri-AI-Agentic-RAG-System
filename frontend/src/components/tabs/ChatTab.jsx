@@ -3,10 +3,11 @@ import { Send, ThumbsUp, ThumbsDown, Volume2, Paperclip, FileImage, FileText, Lo
 import axios from 'axios';
 import toast from 'react-hot-toast';
 
-const ChatTab = ({ threadId, pendingMessage, onMessageSent }) => {
+const ChatTab = ({ threadId, pendingMessage, onMessageSent, responseLanguage = 'en' }) => {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [threadLoading, setThreadLoading] = useState(false);
   const [feedback, setFeedback] = useState({});
   const [uploadedFiles, setUploadedFiles] = useState([]);
   const messagesEndRef = useRef(null);
@@ -35,13 +36,20 @@ const ChatTab = ({ threadId, pendingMessage, onMessageSent }) => {
 
   const loadThread = async () => {
     try {
+      setThreadLoading(true);
       const PYTHON_API = 'http://127.0.0.1:8000';
-      const response = await axios.get(`${PYTHON_API}/load_thread/${threadId}`);
-      setMessages(response.data);
+      const response = await axios.get(`${PYTHON_API}/load_thread/${threadId}`, { timeout: 10000 });
+      setMessages(response.data || []);
+      toast.success('✅ Conversation loaded', { position: 'top-right', duration: 2000 });
     } catch (error) {
       console.error('Failed to load thread:', error);
       // Start with empty messages if thread doesn't exist
       setMessages([]);
+      if (error.response?.status !== 404) {
+        toast.error('⚠️ Could not load conversation', { position: 'top-right', duration: 2000 });
+      }
+    } finally {
+      setThreadLoading(false);
     }
   };
 
@@ -68,7 +76,10 @@ const ChatTab = ({ threadId, pendingMessage, onMessageSent }) => {
       
       const response = await axios.post(
         `${API_URL}/chat`,
-        { message: messageText },
+        { 
+          message: messageText,
+          responseLanguage: responseLanguage
+        },
         {
           headers: {
             Authorization: `Bearer ${token}`
@@ -153,6 +164,23 @@ const ChatTab = ({ threadId, pendingMessage, onMessageSent }) => {
     <div className="flex flex-col h-full">
       {/* Messages Container */}
       <div className="flex-1 overflow-y-auto p-6 space-y-4">
+        {threadLoading && (
+          <div className="flex items-center justify-center py-8">
+            <div className="text-center">
+              <Loader2 className="w-8 h-8 animate-spin text-green-600 mx-auto mb-2" />
+              <p className="text-sm text-gray-600">Loading conversation history...</p>
+            </div>
+          </div>
+        )}
+        
+        {!threadLoading && messages.length === 0 && (
+          <div className="flex items-center justify-center py-12">
+            <p className="text-gray-500 text-center">
+              No messages yet.<br />Start a conversation to begin!
+            </p>
+          </div>
+        )}
+        
         {messages.map((msg, idx) => (
           <div
             key={idx}

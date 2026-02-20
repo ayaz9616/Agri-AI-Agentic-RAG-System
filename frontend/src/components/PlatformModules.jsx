@@ -1,5 +1,6 @@
 
 import { motion } from "framer-motion";
+import { useNavigate } from "react-router-dom";
 import {
   FaQuoteLeft,
   FaCheck,
@@ -138,6 +139,7 @@ const ToolCard = ({ tool }) => {
 };
 
 const PlatformModules = () => {
+  const navigate = useNavigate();
   return (
     <section className="bg-[#E6D7B7] px-6">
       <div className="max-w-7xl mx-auto">
@@ -172,8 +174,8 @@ const PlatformModules = () => {
 
         {/* CTA */}
         <div className="flex flex-col items-center mt-8">
-          <motion.a
-            href="#signup"
+          <motion.button
+            onClick={() => navigate("/login")}
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             className="group relative inline-flex items-center gap-4 bg-white text-black px-10 py-5 rounded-full font-medium overflow-hidden transition-all ]"
@@ -183,7 +185,7 @@ const PlatformModules = () => {
               Get Started for Free
               <span className="w-1.5 h-1.5 bg-[#F4EDDD] rounded-full animate-ping" />
             </span>
-          </motion.a>
+          </motion.button>
         </div>
       </div>
     </section>

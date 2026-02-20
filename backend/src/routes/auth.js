@@ -14,7 +14,13 @@ const generateToken = (id) => {
 
 router.post('/register', registerValidation, async (req, res) => {
   try {
-    const { name, email, password, phone, district } = req.body;
+    const { name, email, password, phone, district, role = 'farmer' } = req.body;
+
+    // Validate role
+    const validRoles = ['farmer', 'officer', 'admin'];
+    if (!validRoles.includes(role)) {
+      return res.status(400).json({ error: 'Invalid role. Must be farmer, officer, or admin' });
+    }
 
     const existingUser = await User.findOne({ email });
     if (existingUser) {
@@ -26,7 +32,8 @@ router.post('/register', registerValidation, async (req, res) => {
       email,
       password,
       phone,
-      district
+      district,
+      role
     });
 
     await Profile.create({ userId: user._id });
@@ -40,6 +47,7 @@ router.post('/register', registerValidation, async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
+        phone: user.phone,
         district: user.district,
         role: user.role
       }

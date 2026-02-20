@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Sprout, Cloud, MessageSquare, Loader2 } from 'lucide-react';
+import { Sprout, Cloud, MessageSquare, Loader2, ImageIcon } from 'lucide-react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
+import { pythonAPI_endpoints } from '../../services/api';
 
 const KERALA_DISTRICTS = [
   "Thiruvananthapuram", "Kollam", "Pathanamthitta", "Alappuzha",
@@ -39,7 +40,10 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
   const [district, setDistrict] = useState('Thiruvananthapuram');
   const [loading, setLoading] = useState(false);
   const [fetchingWeather, setFetchingWeather] = useState(false);
+  const [ocrProcessing, setOcrProcessing] = useState(false);
   const [recommendedCrop, setRecommendedCrop] = useState(null);
+  const [soilCardImage, setSoilCardImage] = useState(null);
+  const [showOcr, setShowOcr] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -91,13 +95,7 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
   const predictCrop = async () => {
     setLoading(true);
     try {
-      const PYTHON_API = 'http://127.0.0.1:8000';
-      const response = await axios.post(
-        `${PYTHON_API}/api/predict-crop/`,
-        formData,
-        { timeout: 30000 }
-      );
-
+      const response = await pythonAPI_endpoints.predictCrop(formData);
       setRecommendedCrop(response.data.prediction);
       toast.success(`Recommended crop: ${response.data.prediction}`);
     } catch (error) {
@@ -112,6 +110,60 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
     if (recommendedCrop) {
       const question = `The model recommended I grow '${recommendedCrop}'. Can you give me a guide on how to cultivate it in Kerala?`;
       onAskAboutCrop(question);
+    }
+  };
+
+  const handleSoilCardUpload = async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    setSoilCardImage({
+      file,
+      preview: URL.createObjectURL(file)
+    });
+  };
+
+  const extractSoilDataFromCard = async () => {
+    if (!soilCardImage) {
+      toast.error('Please select a soil health card image');
+      return;
+    }
+
+    setOcrProcessing(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', soilCardImage.file);
+
+      // Call Python API for OCR extraction
+      const response = await axios.post(
+        'http://127.0.0.1:8000/extract-soil-card',
+        formData,
+        { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 30000 }
+      );
+
+      const extractedData = response.data;
+      if (extractedData.nitrogen !== null) {
+        setFormData(prev => ({ ...prev, n: extractedData.nitrogen }));
+        toast.success(`✓ Nitrogen: ${extractedData.nitrogen}% extracted`);
+      }
+      if (extractedData.phosphorus !== null) {
+        setFormData(prev => ({ ...prev, p: extractedData.phosphorus }));
+        toast.success(`✓ Phosphorus: ${extractedData.phosphorus}% extracted`);
+      }
+      if (extractedData.potassium !== null) {
+        setFormData(prev => ({ ...prev, k: extractedData.potassium }));
+        toast.success(`✓ Potassium: ${extractedData.potassium}% extracted`);
+      }
+      if (extractedData.ph !== null) {
+        setFormData(prev => ({ ...prev, ph: extractedData.ph }));
+        toast.success(`✓ pH: ${extractedData.ph} extracted`);
+      }
+      setShowOcr(false);
+    } catch (error) {
+      console.error('OCR error:', error);
+      toast.error('Failed to extract data: ' + (error.response?.data?.detail || error.message));
+    } finally {
+      setOcrProcessing(false);
     }
   };
 
@@ -147,6 +199,62 @@ const CropRecommenderTab = ({ onAskAboutCrop }) => {
       </div>
 
       <hr className="mb-6 border-gray-200" />
+
+      {/* Soil Health Card OCR Section */}
+      <div className="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
+        <button
+          onClick={() => setShowOcr(!showOcr)}
+          className="w-full px-4 py-2 text-left font-semibold text-gray-800 hover:bg-gray-100 rounded transition-colors flex items-center gap-2"
+        >
+          <ImageIcon className="w-5 h-5" />
+          📄 Option 1: Upload Soil Health Card (OCR Extraction)
+        </button>
+
+        {showOcr && (
+          <div className="mt-4 space-y-3">
+            <label className="block">
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleSoilCardUpload}
+                className="hidden"
+              />
+              <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 hover:border-green-500 transition-colors cursor-pointer bg-white">
+                <div className="text-center">
+                  <p className="text-sm text-gray-600">Click to upload soil health card image</p>
+                  <p className="text-xs text-gray-500 mt-1">JPG, PNG (max 5MB)</p>
+                </div>
+              </div>
+            </label>
+
+            {soilCardImage && (
+              <div className="space-y-3">
+                <img src={soilCardImage.preview} alt="Soil card" className="w-full h-auto rounded-lg border border-gray-200" />
+                <button
+                  onClick={extractSoilDataFromCard}
+                  disabled={ocrProcessing}
+                  className="w-full px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+                >
+                  {ocrProcessing ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      Extracting...
+                    </>
+                  ) : (
+                    <>
+                      🔍 Extract Data from Card
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="mb-6 text-center ">
+        <p className="text-sm text-gray-600 font-semibold">OR</p>
+      </div>
 
       {/* Input Form */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

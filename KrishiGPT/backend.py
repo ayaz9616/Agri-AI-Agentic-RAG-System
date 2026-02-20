@@ -695,7 +695,7 @@ def load_thread(thread_id: str):
 
 # ... (The rest of your endpoints like /voice_query, /documents, etc., are fine and remain unchanged) ...
 @app.post("/voice_query")
-async def voice_query(file: UploadFile = File(...), language: str = Form("Malayalam")):
+async def voice_query(file: UploadFile = File(...), language: str = Form("en")):
     """
     Accepts a voice query (audio file), transcribes it, and returns RAG chatbot answer.
     """
@@ -705,14 +705,26 @@ async def voice_query(file: UploadFile = File(...), language: str = Form("Malaya
             shutil.copyfileobj(file.file, temp_audio)
             temp_audio_path = temp_audio.name
 
+        # Map language codes to full names and language codes for Google Speech Recognition
+        lang_mapping = {
+            "en": ("English", "en-US"),
+            "ml": ("Malayalam", "ml-IN"),
+            "hi": ("Hindi", "hi-IN"),
+            "te": ("Telugu", "te-IN"),
+            "ta": ("Tamil", "ta-IN"),
+            "English": ("English", "en-US"),
+            "Malayalam": ("Malayalam", "ml-IN"),
+            "Hindi": ("Hindi", "hi-IN"),
+            "Telugu": ("Telugu", "te-IN"),
+            "Tamil": ("Tamil", "ta-IN")
+        }
+        
+        lang_name, lang_code = lang_mapping.get(language, ("English", "en-US"))
+
         # Transcribe audio
         recognizer = sr.Recognizer()
         with sr.AudioFile(temp_audio_path) as source:
             audio_data = recognizer.record(source)
-            # Use Malayalam or selected language
-            lang_code = {
-                "Malayalam": "ml-IN", "English": "en-US", "Hindi": "hi-IN", "Spanish": "es-ES", "French": "fr-FR", "German": "de-DE", "Chinese": "zh-CN", "Arabic": "ar-SA"
-            }.get(language, "ml-IN")
             try:
                 query_text = recognizer.recognize_google(audio_data, language=lang_code)
             except sr.UnknownValueError:

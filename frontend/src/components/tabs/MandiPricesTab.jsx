@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { TrendingUp, Search, Loader2, DollarSign } from 'lucide-react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
+import { pythonAPI_endpoints } from '../../services/api';
 
 const KERALA_DISTRICTS = [
   "Thiruvananthapuram", "Kollam", "Pathanamthitta", "Alappuzha",
@@ -30,7 +31,6 @@ const MandiPricesTab = () => {
 
     setLoading(true);
     try {
-      const PYTHON_API = 'http://127.0.0.1:8000';
       const params = {
         arrival_date: date,
         district: district,
@@ -41,10 +41,7 @@ const MandiPricesTab = () => {
         params.market = market;
       }
 
-      const response = await axios.get(
-        `${PYTHON_API}/mandi-prices`,
-        { params, timeout: 20000 }
-      );
+      const response = await pythonAPI_endpoints.getMandiPrices(params);
 
       if (response.data.data && response.data.data.length > 0) {
         setPriceData(response.data.data);
@@ -56,7 +53,7 @@ const MandiPricesTab = () => {
     } catch (error) {
       console.error('Fetch prices error:', error);
       if (error.response?.status === 503) {
-        toast.error('Government data portal is currently unavailable. This could be due to network issues or the API being down. Please try again later.');
+        toast.error('Government data portal is currently unavailable. Please try again later.');
       } else {
         const errorMsg = error.response?.data?.detail || error.message;
         toast.error('Failed to fetch prices: ' + errorMsg);

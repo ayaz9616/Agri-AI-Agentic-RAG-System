@@ -1,12 +1,19 @@
 import axios from 'axios';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+const PYTHON_API_URL = 'http://127.0.0.1:8000';
 
 const api = axios.create({
   baseURL: API_URL,
   headers: {
     'Content-Type': 'application/json'
-  }
+  },
+  timeout: 30000
+});
+
+const pythonAPI = axios.create({
+  baseURL: PYTHON_API_URL,
+  timeout: 60000
 });
 
 api.interceptors.request.use((config) => {
@@ -50,6 +57,35 @@ export const cropAPI = {
 export const profileAPI = {
   get: () => api.get('/profile'),
   update: (data) => api.put('/profile', data)
+};
+
+// Python API endpoints for Streamlit features
+export const pythonAPI_endpoints = {
+  // Chat & Thread Management
+  loadThread: (threadId) => pythonAPI.get(`/load_thread/${threadId}`),
+  logFeedback: (data) => pythonAPI.post('/log-feedback', data),
+  
+  // Disease Detection
+  predictDisease: (formData) => pythonAPI.post('/api/predict-disease/', formData),
+  
+  // Crop Recommendation
+  predictCrop: (data) => pythonAPI.post('/api/predict-crop/', data),
+  
+  // Mandi Prices
+  getMandiPrices: (params) => pythonAPI.get('/mandi-prices', { params }),
+  
+  // Crop Planning
+  createCropPlan: (data) => pythonAPI.post('/create-crop-plan', data),
+  getCropPlan: (phone) => pythonAPI.get(`/get-crop-plan/${phone}`),
+  updateActivityStatus: (data) => pythonAPI.post('/update-activity-status', data),
+  cancelPlan: (planId) => pythonAPI.delete(`/cancel-plan/${planId}`),
+  getPlanAnalytics: (planId) => pythonAPI.get(`/plan-analytics/${planId}`),
+  
+  // File Processing
+  processFileUpload: (formData) => pythonAPI.post('/process-file-upload', formData),
+  
+  // Notifications
+  scheduleNotification: (data) => pythonAPI.post('/schedule-notification', data),
 };
 
 export default api;
