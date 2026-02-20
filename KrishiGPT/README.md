@@ -17,6 +17,7 @@ AgroAssist AI is an AI-powered farmer advisory platform that helps farmers get r
 - **📊 Interactive Dashboard** – Streamlit UI with chat, voice input, and personalized recommendations.
 - **📢 Feedback & Escalation System** – SQLite-powered feedback collection for continuous improvement.
 - **🩺 Disease Prediction** – ML pipeline for early detection to help reduce crop losses.
+- **📄 Soil Health Card OCR** – Upload soil health card images to automatically extract pH, Nitrogen, Phosphorus, and Potassium values for crop recommendations.
 
 ---
 
@@ -69,5 +70,18 @@ pip install -r requirements.txt
 cp .env.example .env
 # Fill in API keys (OpenAI, Pinecone, Weather API, etc.) in .env file
 
-# 5️⃣ Run the Application
-streamlit run app.py
+# 5️⃣ Install Tesseract OCR (for Soil Health Card feature)
+# Windows:
+# Download and install from: https://github.com/UB-Mannheim/tesseract/wiki
+# Default path: C:\Program Files\Tesseract-OCR\tesseract.exe
+# OR set TESSERACT_PATH in .env file
+
+# macOS:
+brew install tesseract
+
+# Linux:
+sudo apt-get install tesseract-ocr
+
+# 6️⃣ Run the Application
+streamlit run frontend.py  # Frontend
+uvicorn backend:app --reload  # Backend (in separate terminal)
