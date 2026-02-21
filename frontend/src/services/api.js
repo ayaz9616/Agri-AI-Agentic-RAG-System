@@ -43,7 +43,13 @@ export const authAPI = {
 
 export const chatAPI = {
   sendMessage: (message) => api.post('/chat', { message }),
-  analyzeDisease: (data) => api.post('/chat/analyze-disease', data)
+  analyzeDisease: (data) => api.post('/chat/analyze-disease', data),
+  // Human-in-the-loop: dislike → summary → officer
+  submitDislike: (data) => api.post('/chat/dislike', data),
+  getFeedbackReports: () => api.get('/chat/feedback-reports'),
+  getFeedbackReportById: (id) => api.get(`/chat/feedback-reports/${id}`),
+  respondToReport: (id, response) => api.post(`/chat/feedback-reports/${id}/respond`, { response }),
+  getMyOfficerResponses: () => api.get('/chat/my-officer-responses')
 };
 
 export const cropAPI = {

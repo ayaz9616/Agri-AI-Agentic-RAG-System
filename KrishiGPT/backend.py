@@ -1706,6 +1706,54 @@ def log_feedback(request: FeedbackRequest):
         logger.error(f"Feedback logging error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+class ConversationSummaryRequest(BaseModel):
+    messages: list
+    disliked_message: str
+    farmer_name: str = ""
+    farmer_district: str = ""
+
+@app.post("/generate-conversation-summary")
+def generate_conversation_summary(request: ConversationSummaryRequest):
+    """Generate an AI summary of a disliked conversation for officer review."""
+    try:
+        conversation_text = "\n".join([
+            f"{'Farmer' if m.get('role') == 'user' else 'AI'}: {m.get('content', '')}"
+            for m in request.messages
+        ])
+
+        prompt = f"""You are a senior agricultural supervisor reviewing a farmer's chat with an AI assistant.
+
+Farmer: {request.farmer_name or 'Unknown'}
+District: {request.farmer_district or 'Unknown'}
+
+CONVERSATION:
+{conversation_text}
+
+The farmer was dissatisfied with this specific AI response:
+"{request.disliked_message}"
+
+Please provide a structured review report with:
+1. **Conversation Summary** – What the farmer was asking about
+2. **What went wrong** – Why the AI response was unsatisfactory
+3. **Knowledge Gap** – What correct information should have been given
+4. **Recommended Officer Action** – What the officer should reply to the farmer
+5. **Training Note** – How the AI should learn from this for future responses
+
+Keep it concise and actionable for a field officer."""
+
+        client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
+        completion = client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=800,
+            temperature=0.3
+        )
+        summary = completion.choices[0].message.content
+        return {"status": "success", "summary": summary}
+    except Exception as e:
+        logger.error(f"Summary generation error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.post("/escalate-query")
 def escalate_query(request: EscalateRequest):
     try:

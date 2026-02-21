@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MessageCircle, Leaf, Lightbulb, Calendar, TrendingUp, Sparkles, Mic } from 'lucide-react';
+import { MessageCircle, Leaf, Lightbulb, Calendar, TrendingUp, Sparkles, Mic, ShieldCheck } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import ChatTab from '../components/tabs/ChatTab';
 import DiseaseDetectionTab from '../components/tabs/DiseaseDetectionTab';
@@ -9,6 +9,7 @@ import CropPlannerTab from '../components/tabs/CropPlannerTab';
 import MandiPricesTab from '../components/tabs/MandiPricesTab';
 import YieldOptimizerTab from '../components/tabs/YieldOptimizerTab';
 import VoiceAssistantTab from '../components/tabs/VoiceAssistantTab';
+import OfficerPanelTab from '../components/tabs/OfficerPanelTab';
 import { useAuthStore } from '../store/authStore';
 import toast from 'react-hot-toast';
 import { v4 as uuidv4 } from 'uuid';
@@ -45,13 +46,17 @@ const KrishiDashboard = () => {
   };
 
   const tabs = [
-    { id: 'chat', label: 'Ask Expert', icon: <MessageCircle className="w-4 h-8" />, description: 'Chat' },
-    { id: 'disease', label: 'Disease Detection', icon: <Leaf className="w-4 h-8" />, description: 'Detection' },
-    { id: 'recommender', label: 'Crop Recommender', icon: <Lightbulb className="w-4 h-8" />, description: 'Recommender' },
-    { id: 'planner', label: 'Crop Planner', icon: <Calendar className="w-4 h-8" />, description: 'Planner' },
-    { id: 'yield', label: 'Yield Optimizer', icon: <Sparkles className="w-4 h-8" />, description: 'Yield' },
-    { id: 'mandi', label: 'Mandi Prices', icon: <TrendingUp className="w-4 h-8" />, description: 'Prices' },
-    { id: 'voice', label: 'Voice Assistant', icon: <Mic className="w-4 h-8" />, description: 'Voice' }
+    { id: 'chat',       label: 'Ask Expert',       icon: <MessageCircle className="w-4 h-8" />, description: 'Chat' },
+    { id: 'disease',    label: 'Disease Detection', icon: <Leaf          className="w-4 h-8" />, description: 'Detection' },
+    { id: 'recommender',label: 'Crop Recommender',  icon: <Lightbulb     className="w-4 h-8" />, description: 'Recommender' },
+    { id: 'planner',    label: 'Crop Planner',      icon: <Calendar      className="w-4 h-8" />, description: 'Planner' },
+    { id: 'yield',      label: 'Yield Optimizer',   icon: <Sparkles      className="w-4 h-8" />, description: 'Yield' },
+    { id: 'mandi',      label: 'Mandi Prices',      icon: <TrendingUp    className="w-4 h-8" />, description: 'Prices' },
+    { id: 'voice',      label: 'Voice Assistant',   icon: <Mic           className="w-4 h-8" />, description: 'Voice' },
+    // Officer / Admin only
+    ...(user?.role === 'officer' || user?.role === 'admin' ? [
+      { id: 'officer', label: '👮 Officer Panel', icon: <ShieldCheck className="w-4 h-8" />, description: 'Officer' }
+    ] : [])
   ];
 
   return (
@@ -140,6 +145,7 @@ const KrishiDashboard = () => {
           {activeTab === 'yield' && <YieldOptimizerTab />}
           {activeTab === 'mandi' && <MandiPricesTab />}
           {activeTab === 'voice' && <VoiceAssistantTab />}
+          {activeTab === 'officer' && (user?.role === 'officer' || user?.role === 'admin') && <OfficerPanelTab />}
         </div>
       </div>
     </div>

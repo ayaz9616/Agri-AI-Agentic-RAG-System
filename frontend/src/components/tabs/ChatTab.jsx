@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, ThumbsUp, ThumbsDown, Volume2, Paperclip, FileImage, FileText, Loader2 } from 'lucide-react';
+import { Send, ThumbsUp, ThumbsDown, Volume2, Paperclip, FileImage, FileText, Loader2, X, AlertTriangle, CheckCircle, MessageSquareDiff } from 'lucide-react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { chatAPI } from '../../services/api';
 
 const ChatTab = ({ threadId, pendingMessage, onMessageSent, responseLanguage = 'en' }) => {
   const [messages, setMessages] = useState([]);
@@ -12,6 +13,10 @@ const ChatTab = ({ threadId, pendingMessage, onMessageSent, responseLanguage = '
   const [threadLoading, setThreadLoading] = useState(false);
   const [feedback, setFeedback] = useState({});
   const [uploadedFiles, setUploadedFiles] = useState([]);
+  const [dislikeModal, setDislikeModal] = useState(null); // { messageIndex, message }
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryText, setSummaryText] = useState('');
+  const [officerResponses, setOfficerResponses] = useState([]);
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
 
@@ -28,7 +33,17 @@ const ChatTab = ({ threadId, pendingMessage, onMessageSent, responseLanguage = '
 
   useEffect(() => {
     loadThread();
+    loadOfficerResponses();
   }, [threadId]);
+
+  const loadOfficerResponses = async () => {
+    try {
+      const res = await chatAPI.getMyOfficerResponses();
+      setOfficerResponses(res.data?.data || []);
+    } catch (e) {
+      // silently fail — not critical
+    }
+  };
 
   useEffect(() => {
     if (pendingMessage) {
@@ -135,17 +150,43 @@ const ChatTab = ({ threadId, pendingMessage, onMessageSent, responseLanguage = '
 
   const handleFeedback = async (messageIndex, rating) => {
     const key = `feedback_${messageIndex}`;
+    if (feedback[key]) return; // already rated
     setFeedback(prev => ({ ...prev, [key]: rating }));
-    
+
+    if (rating === 1) {
+      // thumbs up — just log
+      try {
+        const PYTHON_API = 'http://127.0.0.1:8000';
+        await axios.post(`${PYTHON_API}/log-feedback`, {
+          thread_id: threadId, message_index: messageIndex, rating
+        });
+      } catch (e) { /* silent */ }
+      return;
+    }
+
+    // thumbs down — open confirmation modal
+    const dislikedMsg = messages[messageIndex];
+    setDislikeModal({ messageIndex, message: dislikedMsg?.content || '' });
+  };
+
+  const handleDislikeConfirm = async () => {
+    if (!dislikeModal) return;
+    setSummaryLoading(true);
+    setSummaryText('');
     try {
-      const PYTHON_API = 'http://127.0.0.1:8000';
-      await axios.post(`${PYTHON_API}/log-feedback`, {
-        thread_id: threadId,
-        message_index: messageIndex,
-        rating
+      const res = await chatAPI.submitDislike({
+        messages: messages.map(m => ({ role: m.role, content: m.content })),
+        dislikedMessageIndex: dislikeModal.messageIndex
       });
-    } catch (error) {
-      console.error('Failed to log feedback:', error);
+      setSummaryText(res.data.summary || '');
+      toast.success('📋 Report sent to your district officer!', { duration: 4000 });
+      loadOfficerResponses();
+    } catch (e) {
+      toast.error('Failed to submit report: ' + (e.response?.data?.error || e.message));
+      setSummaryText('');
+      setDislikeModal(null);
+    } finally {
+      setSummaryLoading(false);
     }
   };
 
@@ -167,6 +208,98 @@ const ChatTab = ({ threadId, pendingMessage, onMessageSent, responseLanguage = '
 
   return (
     <div className="flex flex-col h-[90%]">
+
+      {/* Dislike / Report Modal */}
+      {dislikeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 relative">
+            <button
+              onClick={() => { setDislikeModal(null); setSummaryText(''); }}
+              className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            {!summaryText && !summaryLoading && (
+              <>
+                <div className="flex items-center gap-3 mb-4">
+                  <AlertTriangle className="w-6 h-6 text-orange-500" />
+                  <h3 className="text-lg font-bold text-[#344128]">Report Unsatisfactory Response?</h3>
+                </div>
+                <p className="text-sm text-[#344128]/70 mb-4">
+                  This will generate an AI summary of your entire conversation and send it to the
+                  <strong> district agricultural officer</strong> for review. The officer may follow up with you.
+                </p>
+                <div className="bg-[#344128]/5 rounded-lg p-3 mb-5 text-sm text-[#344128] italic border border-[#344128]/20">
+                  "{dislikeModal.message.slice(0, 200)}{dislikeModal.message.length > 200 ? '…' : ''}"
+                </div>
+                <div className="flex gap-3 justify-end">
+                  <button
+                    onClick={() => { setDislikeModal(null); setSummaryText(''); }}
+                    className="px-4 py-2 rounded-lg border border-[#344128]/30 text-[#344128] hover:bg-[#344128]/5 text-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleDislikeConfirm}
+                    className="px-4 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 text-sm font-semibold"
+                  >
+                    📩 Send to Officer
+                  </button>
+                </div>
+              </>
+            )}
+
+            {summaryLoading && (
+              <div className="flex flex-col items-center py-8 gap-3">
+                <Loader2 className="w-8 h-8 animate-spin text-[#344128]" />
+                <p className="text-[#344128]/70 text-sm">Generating conversation summary for officer…</p>
+              </div>
+            )}
+
+            {summaryText && !summaryLoading && (
+              <>
+                <div className="flex items-center gap-3 mb-4">
+                  <CheckCircle className="w-6 h-6 text-green-600" />
+                  <h3 className="text-lg font-bold text-[#344128]">Report Sent to Officer ✓</h3>
+                </div>
+                <p className="text-sm text-[#344128]/60 mb-3">The following summary was generated and shared with your district officer:</p>
+                <div className="bg-[#344128]/5 border border-[#344128]/20 rounded-lg p-4 max-h-60 overflow-y-auto text-sm">
+                  <div className="prose prose-sm max-w-none prose-headings:text-[#344128] prose-p:text-[#344128]/80">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{summaryText}</ReactMarkdown>
+                  </div>
+                </div>
+                <button
+                  onClick={() => { setDislikeModal(null); setSummaryText(''); }}
+                  className="mt-4 w-full px-4 py-2 rounded-lg bg-[#344128] text-[#E6D7B7] text-sm font-semibold hover:bg-[#344128]/80"
+                >
+                  Close
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Officer Responses Banner */}
+      {officerResponses.length > 0 && (
+        <div className="mx-4 mt-2 mb-1 bg-blue-50 border border-blue-200 rounded-xl p-4">
+          <div className="flex items-center gap-2 mb-3">
+            <MessageSquareDiff className="w-5 h-5 text-blue-600" />
+            <span className="font-semibold text-blue-800 text-sm">👮 Officer responses to your reports</span>
+          </div>
+          <div className="space-y-3 max-h-40 overflow-y-auto">
+            {officerResponses.map((r, i) => (
+              <div key={i} className="bg-white rounded-lg p-3 border border-blue-100">
+                <p className="text-xs text-[#344128]/50 mb-1">Re: "{r.dislikedMessage?.slice(0, 80)}…"</p>
+                <p className="text-sm text-[#344128] font-medium">{r.officerResponse}</p>
+                <p className="text-xs text-[#344128]/40 mt-1">{new Date(r.respondedAt).toLocaleDateString()}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Messages Container */}
       <div className="flex-1 overflow-y-auto px-4 py-2 space-y-4">
         {threadLoading && (
